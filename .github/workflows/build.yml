@@ -1,0 +1,87 @@
+name: Build THOR-404
+
+# Every push to main builds the APK. When the release-signing secrets are set, it also publishes
+# a GitHub Release tagged v<versionName> with thor404_v<versionName>.apk attached, so the newest
+# build is always at /releases/latest for Obtainium (or a manual download).
+#
+# Signing secrets (Settings > Secrets and variables > Actions):
+#   THOR_KEYSTORE_BASE64, THOR_KEYSTORE_PASSWORD, THOR_KEY_ALIAS, THOR_KEY_PASSWORD
+# Every release must be signed with the same key, or Android refuses to update the installed app.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build APK
+    runs-on: ubuntu-latest
+    env:
+      HAS_SIGNING_KEY: ${{ secrets.THOR_KEYSTORE_BASE64 != '' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode signing keystore
+        if: env.HAS_SIGNING_KEY == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.THOR_KEYSTORE_BASE64 }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "THOR_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - name: Build
+        env:
+          THOR_KEYSTORE_PASSWORD: ${{ secrets.THOR_KEYSTORE_PASSWORD }}
+          THOR_KEY_ALIAS: ${{ secrets.THOR_KEY_ALIAS }}
+          THOR_KEY_PASSWORD: ${{ secrets.THOR_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+          mkdir -p dist
+          cp app/build/outputs/apk/release/thor404_v*.apk dist/
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: thor404-apk-${{ github.sha }}
+          path: dist/*.apk
+
+      # One release per version: v0.8.4, v0.8.5 ... Pushing again without a version bump replaces the
+      # APK on that release. Skipped without the signing key, so no release ever has a throwaway key.
+      - name: Publish release
+        if: github.ref == 'refs/heads/main' && env.HAS_SIGNING_KEY == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          apk="dist/thor404_v${version}.apk"
+          # release notes: this version's "New in" section of the README
+          awk -v v="## New in v${version}" '$0==v{f=1;next} /^## /{if(f)exit} f' README.md > notes.md
+          [ -s notes.md ] || echo "Built from ${GITHUB_SHA}." > notes.md
+          if gh release view "v${version}" >/dev/null 2>&1; then
+            gh release upload "v${version}" "$apk" --clobber
+            gh release edit "v${version}" --notes-file notes.md --latest
+          else
+            gh release create "v${version}" "$apk" \
+              --target "${GITHUB_SHA}" \
+              --title "THOR-404 v${version}" \
+              --notes-file notes.md \
+              --latest
+          fi
