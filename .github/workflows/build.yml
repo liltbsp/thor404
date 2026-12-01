@@ -24,17 +24,15 @@ jobs:
       HAS_SIGNING_KEY: ${{ secrets.THOR_KEYSTORE_BASE64 != '' }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up JDK
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
+      # The ubuntu runner already has the Android SDK (ANDROID_HOME); Gradle fetches anything missing.
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
