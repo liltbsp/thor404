@@ -114,7 +114,7 @@ object Storage {
         return if (base.isBlank()) "SAMPLE" else base.take(12)
     }
 
-    private fun safe(s: String): String = s.replace(Regex("[^A-Za-z0-9 _\\-]"), "").trim().ifBlank { "SAMPLE" }
+    fun safe(s: String): String = s.replace(Regex("[^A-Za-z0-9 _\\-]"), "").trim().ifBlank { "SAMPLE" }
 
     fun uniqueDir(parent: File, prefix: String): File {
         for (i in 1..9999) {
@@ -240,7 +240,15 @@ object Storage {
     }
 
     /** MP3, FLAC, OGG, M4A and anything else Android can decode, straight to [targetSr]. */
-    private fun decodeCodec(f: File, targetSr: Int): FloatArray? {
+    /** Mid (L+R)/2 and side (L-R)/2 at the engine rate; side is all zero for mono files. Up to [maxSeconds]. */
+    fun decodeStereo(f: File, targetSr: Int, maxSeconds: Int = MAX_SECONDS): Pair<FloatArray, FloatArray>? {
+        val side = FloatBuf()
+        val mid = try { decodeCodec(f, targetSr, side, maxSeconds) } catch (e: OutOfMemoryError) { null } ?: return null
+        val sd = side.toArray()
+        return Pair(mid, if (sd.size >= mid.size) sd.copyOf(mid.size) else sd.copyOf(mid.size))
+    }
+
+    private fun decodeCodec(f: File, targetSr: Int, sideOut: FloatBuf? = null, maxSeconds: Int = MAX_SECONDS): FloatArray? {
         val ex = MediaExtractor()
         var codec: MediaCodec? = null
         try {
@@ -270,7 +278,8 @@ object Storage {
             val estimate = ((durUs / 1_000_000.0 + 1.0) * targetSr).toLong().coerceIn(1L shl 16, MAX_SECONDS.toLong() * targetSr + targetSr)
             val out = FloatBuf(estimate.toInt())
             var rs: StreamResampler? = null
-            val maxOut = MAX_SECONDS * targetSr
+            var rsSide: StreamResampler? = null
+            val maxOut = maxSeconds * targetSr
             val info = MediaCodec.BufferInfo()
             var inDone = false
             var outDone = false
@@ -296,6 +305,7 @@ object Storage {
                     val buf = c.getOutputBuffer(oi)
                     if (buf != null && info.size > 0 && ch > 0) {
                         val r = rs ?: StreamResampler(sr, targetSr, out).also { rs = it }
+                        val rside = if (sideOut != null) (rsSide ?: StreamResampler(sr, targetSr, sideOut).also { rsSide = it }) else null
                         buf.position(info.offset)
                         buf.limit(info.offset + info.size)
                         val b = buf.slice().order(ByteOrder.nativeOrder())
@@ -304,16 +314,20 @@ object Storage {
                             val frames = fb.remaining() / ch
                             for (i in 0 until frames) {
                                 var s = 0f
-                                for (k in 0 until ch) s += fb.get()
+                                var d = 0f
+                                for (k in 0 until ch) { val v = fb.get(); s += v; if (k == 0) d += v else if (k == 1) d -= v }
                                 r.push(s / ch)
+                                rside?.push(if (ch >= 2) d * 0.5f else 0f)
                             }
                         } else {
                             val sb = b.asShortBuffer()
                             val frames = sb.remaining() / ch
                             for (i in 0 until frames) {
                                 var s = 0f
-                                for (k in 0 until ch) s += sb.get() / 32768f
+                                var d = 0f
+                                for (k in 0 until ch) { val v = sb.get() / 32768f; s += v; if (k == 0) d += v else if (k == 1) d -= v }
                                 r.push(s / ch)
+                                rside?.push(if (ch >= 2) d * 0.5f else 0f)
                             }
                         }
                     }

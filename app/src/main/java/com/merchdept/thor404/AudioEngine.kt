@@ -34,6 +34,8 @@ class AudioEngine(val sr: Int) {
         object StopLoops : Cmd()
         class Preview(val data: FloatArray) : Cmd()
         object StopPreview : Cmd()
+        class DigPlay(val idx: Int, val data: FloatArray, val loop: Boolean) : Cmd()
+        class DigStop(val idx: Int) : Cmd()
         class SynthPrev(val patch: Patch?, val bank: Int, val note: Int, val on: Boolean, val len: Int) : Cmd()
     }
 
@@ -288,6 +290,11 @@ class AudioEngine(val sr: Int) {
                     startVoice(c.data, 0, c.data.size, 0, false, 1.0, 0.8f, PREVIEW, PREVIEW, 0, 0, -1)
                 }
                 is Cmd.StopPreview -> for (v in voices) if (v.data != null && v.bank == PREVIEW) fadeOut(v, 96)
+                is Cmd.DigPlay -> {
+                    for (v in voices) if (v.data != null && v.bank == DIG && (v.pad == c.idx || c.idx < 0)) fadeOut(v, 96)
+                    startVoice(c.data, 0, c.data.size, 0, c.loop, 1.0, 0.9f, DIG, c.idx, 0, 0, -1)
+                }
+                is Cmd.DigStop -> for (v in voices) if (v.data != null && v.bank == DIG && (c.idx < 0 || v.pad == c.idx)) fadeOut(v, 240)
                 is Cmd.SynthPrev -> {
                     val inst = prevSynth ?: SynthInst(sr).also { prevSynth = it }
                     val pp = c.patch
@@ -487,6 +494,9 @@ class AudioEngine(val sr: Int) {
             }
         }
         watchPos = watch
+        var dp = 0
+        for (v in voices) if (v.data != null && v.bank == DIG && v.pad in 0..15 && v.fade < 0) dp = dp or (1 shl v.pad)
+        digPlaying = dp
 
         // ---- NOVA synth pads into their bank channels
         for (b in 0 until 10) {
@@ -830,6 +840,13 @@ class AudioEngine(val sr: Int) {
     fun synthLevel(bank: Int, pad: Int): Float = synths.getOrNull(bank)?.getOrNull(pad)?.level ?: 0f
     fun synthVoices(bank: Int, pad: Int): Int = synths.getOrNull(bank)?.getOrNull(pad)?.activeVoices ?: 0
 
+    /** DIG page: play chop [idx] (looping or once); a new play on the same pad replaces it. */
+    fun digPlay(idx: Int, data: FloatArray, loop: Boolean) { queue.add(Cmd.DigPlay(idx, data, loop)) }
+    fun digStop(idx: Int) { queue.add(Cmd.DigStop(idx)) }
+    fun digStopAll() { queue.add(Cmd.DigStop(-1)) }
+    /** Which DIG pads are sounding (bit i = pad i), for the UI. */
+    @Volatile var digPlaying = 0
+
     /** Synth page audition (patch = null releases everything). len > 0 auto-releases after len samples. */
     fun synthPreview(patch: Patch?, bank: Int, note: Int, on: Boolean, len: Int = -1) { queue.add(Cmd.SynthPrev(patch, bank, note, on, len)) }
     val previewLevel: Float get() = prevSynth?.level ?: 0f
@@ -890,6 +907,8 @@ class AudioEngine(val sr: Int) {
 
     companion object {
         private const val PREVIEW = -3
+        /** DIG page pads play straight to the master (not through a bank channel). */
+        private const val DIG = -4
         /** Playlist audio voices use pad ids from here up (100 + track). */
         private const val PL_PAD = 100
         private const val CLICK = -2

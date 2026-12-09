@@ -198,7 +198,8 @@ object ModeId {
     const val SONG = 8
     const val PLAYLIST = 9
     const val SYNTH = 10
-    val NAMES = arrayOf("PERFORM", "SAMPLE EDIT", "SEQUENCER", "PIANO ROLL", "MIXER", "FX", "STEMS", "SETTINGS", "PATTERN SEQ", "PLAYLIST", "NOVA SYNTH")
+    const val DIG = 11
+    val NAMES = arrayOf("PERFORM", "SAMPLE EDIT", "SEQUENCER", "PIANO ROLL", "MIXER", "FX", "STEMS", "SETTINGS", "PATTERN SEQ", "PLAYLIST", "NOVA SYNTH", "DIG")
 }
 
 /**

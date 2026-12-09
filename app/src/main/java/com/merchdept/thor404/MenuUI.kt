@@ -19,9 +19,10 @@ class MenuUI : ModeUI() {
         "SAVE" to "save as new project",
         "SETTINGS" to "themes, mic, buttons",
         "NOVA SYNTH" to "wavetable synth",
-        "NEW PROJECT" to "start a clean session"
+        "NEW PROJECT" to "start a clean session",
+        "DIG" to "crate digging"
     )
-    private val hints = arrayOf("SHIFT+A", "SHIFT+Y", "SHIFT+X", "", "SHIFT+B", "", "", "SHIFT+SEL", "SHIFT+X ×3", "SHIFT+X ×2", "", "", "", "")
+    private val hints = arrayOf("SHIFT+A", "SHIFT+Y", "SHIFT+X", "", "SHIFT+B", "", "", "SHIFT+SEL", "SHIFT+X ×3", "SHIFT+X ×2", "", "", "", "", "")
     private var sel = 0
 
     override fun onEnter() {}
@@ -45,6 +46,7 @@ class MenuUI : ModeUI() {
                 Thor.menuOpen = false
                 Project.askNew()
             }
+            14 -> Modes.go(ModeId.DIG)
         }
     }
 
@@ -56,7 +58,7 @@ class MenuUI : ModeUI() {
             val l = 14f + (i % 4) * (w + 12f)
             val t = 44f + (i / 4) * (h + 10f)
             val on = i == sel
-            val current = (i < 7 && i == Thor.mode) || (i == 9 && Thor.mode == ModeId.SONG) || (i == 8 && Thor.mode == ModeId.PLAYLIST) || (i == 12 && Thor.mode == ModeId.SYNTH)
+            val current = (i < 7 && i == Thor.mode) || (i == 9 && Thor.mode == ModeId.SONG) || (i == 8 && Thor.mode == ModeId.PLAYLIST) || (i == 12 && Thor.mode == ModeId.SYNTH) || (i == 14 && Thor.mode == ModeId.DIG)
             g.box(l, t, l + w, t + h, if (on) Pal.OR else Pal.PANEL, 10f)
             g.outline(l, t, l + w, t + h, if (current) Pal.OR2 else Pal.LINE, if (current) 2f else 1f, 10f)
             g.pixel(it.first, l + 16f, t + 48f, 40f, if (on) Pal.BG else Pal.OR)

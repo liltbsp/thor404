@@ -2,6 +2,23 @@
 
 An SP-404-style sampler for the AYN Thor. Pads go on the bottom touchscreen, the editor goes on the top screen, and every stick, trigger and button does something.
 
+## New in v0.8.5
+
+**DIG: crate digging.** A new page (MENU > DIG, or the page drawer) pulls a random record from Discogs, splits it into stems on the Thor and chops it on the beat, ready to keep.
+
+- **Where to dig:** pick a country, a style, a range of years, and how famous the record should be (hits ↔ obscure). **NEXT RECORD** (or X) digs up another one.
+- **Discogs token:** DIG needs a free personal token. On discogs.com sign in, open **Settings > Developers** (`discogs.com/settings/developers`) and tap **Generate new token**. Copy it, then in THOR-404 open **DIG > SETUP > PASTE TOKEN**.
+- **The audio** comes from the YouTube video linked to the record on Discogs. YouTube sometimes refuses. DIG then tries up to four records before it gives up and says so. **SETUP > DIG FROM > MY FILES** digs through your own Packs, Recordings and music folders instead.
+- **Stems:** drums, bass and music are split on the Thor. Vocals are optional, under **SETUP > VOCALS**:
+  - **OFF:** no vocal stem, quickest.
+  - **QUICK:** takes seconds. It uses the stereo picture, so it can't split mono records.
+  - **HQ:** a neural vocal splitter (MDX-Net Kim Vocal 2). It is much cleaner but takes a few minutes per record, and needs a one-time 67 MB download (**GET HQ MODEL**).
+- **7 chops:** five loops (1, 2 or 4 bars), a break and a wild card, found from the record's tempo and key. Tap one on the waveform or the pads to hear it. M / S mutes or solos a stem.
+- **Tempo and key:** chops lock to the project tempo. **TEMPO** cycles ½× / 2×. **KEY LOCK** off plays them like vinyl, with the pitch following the speed. **PITCH −/+** moves them a semitone.
+- **Keep:** **KEEP > bank** puts the chops on pads 1-7 and 16 bars of each stem on pads 9-12 (undo works). **WAV OUT** saves them to `Packs/DIG artist - title`. **CRATE** (R1) lists the records from this session.
+- **Clearance:** nothing is cleared. Clearing a sample before you release it is up to you.
+- The app now asks for internet access (Discogs, YouTube and the model download only).
+
 ## New in v0.8.4
 
 **This is the first public release.** THOR-404 is now on GitHub at `github.com/liltbsp/thor404`, and Obtainium can keep it updated. Version numbers restart here: 0.8.4 has everything from the earlier private builds (the 1.x numbers below), up to and including 1.8.5.

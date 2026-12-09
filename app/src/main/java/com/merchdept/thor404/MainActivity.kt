@@ -45,6 +45,7 @@ class MainActivity : Activity() {
             Buttons.load(this)
             Theme.load(this)
             Backdrop.load(applicationContext)
+            Dig.load()
             FxCfg.syncAll()
             SampleFactory.loadDefaultBank(Thor.sr)
             Thor.ready = true

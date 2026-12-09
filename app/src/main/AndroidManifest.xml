@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- DIG: Discogs catalogue, record audio, the optional HQ vocal model -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <!-- Device tab: read audio files in Music, Download, Documents and SD cards. -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />

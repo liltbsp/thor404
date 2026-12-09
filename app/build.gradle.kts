@@ -11,8 +11,10 @@ android {
         applicationId = "com.merchdept.thor404"
         minSdk = 30
         targetSdk = 35
-        versionCode = 185
-        versionName = "0.8.4"
+        versionCode = 186
+        versionName = "0.8.5"
+        // The Thor is 64-bit ARM; keeping only that ABI keeps ONNX Runtime's native library small.
+        ndk { abiFilters += listOf("arm64-v8a") }
     }
 
     // Release signing comes from environment variables (set by the GitHub workflow
@@ -57,4 +59,9 @@ android {
                 "thor404_v${variant.versionName}.apk"
         }
     }
+}
+
+dependencies {
+    // DIG: on-device HQ vocal separation (the MDX-Net model is downloaded on first use)
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 }
