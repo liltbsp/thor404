@@ -30,6 +30,7 @@ object Seq {
     /** Written by the engine: the current step plus fraction. */
     @Volatile var stepPos = 0.0
     @Volatile var swing = 50
+    const val SWING_MAX = 80
     @Volatile var songMode = false
     @Volatile var song: IntArray = IntArray(0)
     @Volatile var songIndex = 0
@@ -212,6 +213,7 @@ object Seq {
             swing < 62 -> 62
             swing < 66 -> 66
             swing < 70 -> 70
+            swing < 75 -> 75
             else -> 50
         }
         Thor.toast("SWING $swing%")

@@ -465,7 +465,6 @@ object Storage {
                 o.put("gain", pad.gain.toDouble())
                 o.put("keys", pad.chromatic)
                 o.put("mute", pad.mute)
-                o.put("cut", pad.cut)
                 if (pad.slices.isNotEmpty()) o.put("slices", JSONArray(pad.slices.toList()))
                 if (syn != null) {
                     o.put("synth", patchJson(syn))
@@ -571,7 +570,6 @@ object Storage {
             pad.gain = o.optDouble("gain", 1.0).toFloat()
             pad.chromatic = o.optBoolean("keys", false)
             pad.mute = o.optBoolean("mute", false)
-            pad.cut = o.optBoolean("cut", false)
             val sl = o.optJSONArray("slices")
             if (sl != null) pad.slices = IntArray(sl.length()) { sl.optInt(it) }.filter { it in 0 until len }.toIntArray()
         }
@@ -602,6 +600,7 @@ object Storage {
         val o = JSONObject()
         o.put("current", Seq.current)
         o.put("swing", Seq.swing)
+        o.put("cutoff", Thor.cutoff)
         o.put("songMode", Seq.songMode)
         o.put("halfTime", Seq.halfTime)
         o.put("song", JSONArray(Seq.song.toList()))
@@ -630,9 +629,11 @@ object Storage {
             p.length = 16
             p.events = emptyArray()
         }
+        Thor.cutoff = false
         if (o == null) return
+        Thor.cutoff = o.optBoolean("cutoff", false)
         Seq.current = o.optInt("current", 0).coerceIn(0, Seq.PATTERNS - 1)
-        Seq.swing = o.optInt("swing", 50).coerceIn(50, 75)
+        Seq.swing = o.optInt("swing", 50).coerceIn(50, Seq.SWING_MAX)
         Seq.songMode = o.optBoolean("songMode", false)
         Seq.halfTime = o.optBoolean("halfTime", false)
         Seq.songCursor = 0

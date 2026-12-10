@@ -131,7 +131,6 @@ class SeqUI : ModeUI() {
             val sel = lane == Thor.cursor
             g.box(14f, y + 1f, GL - 8f, y + rh - 1f, if (sel) Pal.LINE else Pal.BAR, 3f)
             if (sel) g.outline(14f, y + 1f, GL - 8f, y + rh - 1f, Pal.OR, 1f, 3f)
-            if (pad.cut) g.box(14f, y + 2f, 17f, y + rh - 2f, Pal.BLUE, 1.5f)
             g.label(g.fit(pad.name, 10), 20f, y + rh / 2f + 4f, 10.5f, if (pad.empty) Pal.DIM else if (pad.mute) Pal.RED else Pal.TEXT, bold = sel)
         }
         g.c.save()
@@ -210,10 +209,10 @@ class SeqUI : ModeUI() {
     }
 
     private fun swingKnob(g: Gfx, l: Float) {
-        val v = ((Seq.swing - 50) / 25f).coerceIn(0f, 1f)
+        val v = ((Seq.swing - 50f) / (Seq.SWING_MAX - 50f)).coerceIn(0f, 1f)
         g.label("SWING", l + 12f, SK_Y - 12f, 12f, if (swingDrag >= 0) Pal.OR else Pal.TEXT, bold = true)
         g.pixel("${Seq.swing}%", l + 12f, SK_Y + 22f, 30f, Pal.OR)
-        g.label(if (Seq.swing == 50) "STRAIGHT" else if (Seq.swing <= 58) "LIGHT SHUFFLE" else if (Seq.swing <= 66) "SHUFFLE" else "HEAVY / TRIPLET",
+        g.label(if (Seq.swing == 50) "STRAIGHT" else if (Seq.swing <= 56) "LIGHT SHUFFLE" else if (Seq.swing <= 63) "SHUFFLE" else if (Seq.swing <= 69) "TRIPLET" else "HEAVY",
             l + 92f, SK_Y + 18f, 9.5f, Pal.DIM, bold = true)
         skArc(g, 0f, 1f, Pal.LINE, 5f)
         skArc(g, 0f, v, Pal.OR, 5f)
@@ -236,7 +235,7 @@ class SeqUI : ModeUI() {
                 if (id != swingDrag) return false
                 if (!swingMoved && kotlin.math.abs(y - swingY0) < 6f) return true
                 swingMoved = true
-                Seq.swing = (swingV0 + ((swingY0 - y) / 6f).toInt()).coerceIn(50, 75)
+                Seq.swing = (swingV0 + ((swingY0 - y) / 6f).toInt()).coerceIn(50, Seq.SWING_MAX)
                 return true
             }
             VirtualView.UP -> {
@@ -307,12 +306,12 @@ class SeqUI : ModeUI() {
         }
         row("LENGTH", "${Seq.bars} BAR" + (if (Seq.bars > 1) "S" else "") + " · ${pat.length} STEPS")
         row("SWING", "${Seq.swing}%")
+        row("CUTOFF", if (Thor.cutoff) "ON" else "OFF", Thor.cutoff)
         row("EVENTS", "${pat.events.size}")
         row("RECORD", if (Seq.recording) "ARMED" else "OFF", Seq.recording)
         y += 8f
         val pad = Thor.cursorPad
         g.label("STEP ${Seq.cursorStep + 1} · ${pad.label}", l + 12f, y, 12f, Pal.TEXT, bold = true)
-        if (pad.cut) g.label("CUTOFF", 934f, y, 11f, Pal.BLUE, Paint.Align.RIGHT, true)
         y += 20f
         val e = Seq.find(Thor.bank, Thor.cursor, Seq.cursorStep)
         if (e == null) {
@@ -345,7 +344,7 @@ class SeqUI : ModeUI() {
         val pat = Seq.pattern
         val pad = Thor.cursorPad
         g.label("${pad.label} ${g.fit(pad.name, 4)}", 14f, 36f, 13f, Pal.TEXT, bold = true)
-        g.button(CUT_L, 14f, CUT_R, 48f, "CUTOFF", pad.cut, Pal.BLUE, 11.5f)
+        g.button(CUT_L, 14f, CUT_R, 48f, "CUTOFF", Thor.cutoff, Pal.BLUE, 11.5f)
         g.button(206f, 14f, 244f, 48f, "<", false, Pal.OR, 15f)
         g.box(248f, 14f, 340f, 48f, Pal.PANEL, 8f)
         g.pixel("BAR ${Seq.page + 1}/${Seq.pages}", 294f, 40f, 22f, Pal.OR, Paint.Align.CENTER)
@@ -383,19 +382,10 @@ class SeqUI : ModeUI() {
     private val CUT_L = 122f
     private val CUT_R = 200f
 
-    /** CUTOFF on the cursor pad: CUTOFF pads in a bank cut each other off (hi-hat choke). */
-    fun toggleCut() {
-        val p = Thor.cursorPad
-        Thor.markUndo(p)
-        p.cut = !p.cut
-        val n = Thor.pads[Thor.bank].count { it.cut }
-        Thor.toast("${p.label} CUTOFF ${if (p.cut) "ON" else "OFF"} · $n IN GROUP")
-    }
-
     override fun touchBottom(x: Float, y: Float, action: Int, id: Int) {
         if (action != VirtualView.DOWN) return
         if (y in 14f..48f && x in CUT_L..CUT_R) {
-            toggleCut()
+            Thor.toggleCutoff()
             return
         }
         if (y in 14f..48f && x >= 206f) {

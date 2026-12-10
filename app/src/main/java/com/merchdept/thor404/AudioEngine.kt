@@ -57,6 +57,8 @@ class AudioEngine(val sr: Int) {
         var releaseAt = -1
         /** CUTOFF: samples left (after delay) before another pad cuts this voice off; -1 = never. */
         var killIn = -1
+        /** render() call this voice was started in (hits started together never cut each other). */
+        var born = 0L
     }
 
     private class Pending {
@@ -73,6 +75,8 @@ class AudioEngine(val sr: Int) {
     private val voices = Array(48) { Voice() }
     private val pending = Array(512) { Pending() }
     private var ageCounter = 0L
+    private var renderCount = 0L
+    private val synthBorn = Array(10) { LongArray(Thor.PADS) { -1L } }
     private val block = 192
     private val rnd = Random()
 
@@ -265,6 +269,7 @@ class AudioEngine(val sr: Int) {
     }
 
     private fun render() {
+        renderCount++
         while (true) {
             val c = queue.poll() ?: break
             when (c) {
@@ -770,7 +775,9 @@ class AudioEngine(val sr: Int) {
     }
 
     private fun fireEvents(pat: Pattern, step: Int, off: Int, sps: Double) {
-        val swingDelay = if (step % 2 == 1) ((Seq.swing - 50) / 50.0 * sps * 0.5).toInt() else 0
+        // MPC-style swing: SWING% is the share of each 8th-note pair the first 16th gets, so the off-beat 16th
+        // lands (swing - 50) / 50 of a step late: 50% straight, ~66% triplet feel, 75% half a step late.
+        val swingDelay = if (step % 2 == 1) ((Seq.swing - 50) / 50.0 * sps).toInt() else 0
         for (e in pat.events) {
             if (e.step != step) continue
             if (e.prob < 100 && rnd.nextInt(100) >= e.prob) continue
@@ -804,12 +811,13 @@ class AudioEngine(val sr: Int) {
 
     private fun startPad(bank: Int, pad: Int, vel: Float, pitch: Int, loopToggle: Boolean, delay: Int, releaseAfter: Int) {
         val p = Thor.pads[bank][pad]
-        if (p.cut && bank in 0..9) cutOthers(bank, pad, delay)
+        if (Thor.cutoff && bank in 0..9 && pad in 0 until Thor.PADS) cutOff(delay)
         val patch = p.synth
         if (patch != null) {
             if (bank !in 0..9 || pad !in 0 until Thor.PADS) return
             val inst = synths[bank][pad] ?: SynthInst(sr).also { synths[bank][pad] = it }
             inst.noteOn(patch, synthNote(p, pitch), vel, delay, releaseAfter)
+            synthBorn[bank][pad] = renderCount
             return
         }
         val s = p.sample ?: return
@@ -834,17 +842,21 @@ class AudioEngine(val sr: Int) {
         startVoice(s.data, start, end, ls, loop, rate, vel * p.gain, bank, pad, pitch, delay, releaseAfter)
     }
 
-    /** CUTOFF: a CUTOFF pad starting at [delay] cuts every other CUTOFF pad in its bank at that same sample. */
-    private fun cutOthers(bank: Int, pad: Int, delay: Int) {
+    /**
+     * CUTOFF: a new pad hit at [delay] cuts every pad sound already going (in practice the last pad played),
+     * including the same pad, which then starts again from the top. Hits that start together (same step,
+     * same block) don't cut each other, so a kick and a hat on one step both play.
+     */
+    private fun cutOff(delay: Int) {
         for (v in voices) {
-            if (v.data == null || v.bank != bank || v.pad == pad || v.pad !in 0 until Thor.PADS || v.fade >= 0) continue
-            if (!Thor.pads[bank][v.pad].cut || v.delay > delay) continue
-            val k = delay - v.delay
+            if (v.data == null || v.bank !in 0..9 || v.pad !in 0 until Thor.PADS || v.fade >= 0) continue
+            if (v.born == renderCount && v.delay >= delay) continue
+            val k = max(0, delay - v.delay)
             v.killIn = if (v.killIn >= 0) min(v.killIn, k) else k
         }
-        for (op in 0 until Thor.PADS) {
-            if (op == pad || !Thor.pads[bank][op].cut) continue
-            synths[bank][op]?.allOff()
+        for (b in 0 until 10) for (op in 0 until Thor.PADS) {
+            val inst = synths[b][op] ?: continue
+            if (synthBorn[b][op] >= 0 && synthBorn[b][op] < renderCount) { inst.allOff(); synthBorn[b][op] = -1L }
         }
     }
 
@@ -913,6 +925,7 @@ class AudioEngine(val sr: Int) {
         best.delay = delay
         best.releaseAt = releaseAfter
         best.killIn = -1
+        best.born = renderCount
         best.age = ++ageCounter
     }
 

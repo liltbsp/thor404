@@ -18,7 +18,7 @@ object History {
     private const val FORCE_MS = 2000L
 
     private class PadSnap(
-        val st: PadState, val mute: Boolean, val cut: Boolean, val synthV: FloatArray?, val synthName: String?
+        val st: PadState, val mute: Boolean, val synthV: FloatArray?, val synthName: String?
     )
 
     private class Snap(
@@ -150,7 +150,7 @@ object History {
         val pads = Array(Thor.BANKS * Thor.PADS) { k ->
             val pad = Thor.pads[k / Thor.PADS][k % Thor.PADS]
             val p = prev?.pads?.get(k)
-            if (p != null && samePad(p, pad)) p else PadSnap(pad.snapshot(), pad.mute, pad.cut, pad.synth?.v?.copyOf(), pad.synth?.name)
+            if (p != null && samePad(p, pad)) p else PadSnap(pad.snapshot(), pad.mute, pad.synth?.v?.copyOf(), pad.synth?.name)
         }
         val mix = Storage.mixState()
         return Snap(
@@ -175,7 +175,7 @@ object History {
         val st = s.st
         if (st.sample !== p.sample || st.name != p.name || st.kind != p.kind || st.builtin != p.builtin) return false
         if (st.start != p.start || st.end != p.end || st.loopStart != p.loopStart || st.mode != p.mode) return false
-        if (st.pitch != p.pitch || st.gain != p.gain || st.chromatic != p.chromatic || s.mute != p.mute || s.cut != p.cut) return false
+        if (st.pitch != p.pitch || st.gain != p.gain || st.chromatic != p.chromatic || s.mute != p.mute) return false
         if (!st.slices.contentEquals(p.slices)) return false
         val syn = p.synth
         if ((syn == null) != (s.synthV == null)) return false
@@ -240,7 +240,6 @@ object History {
             if (samePad(ps, pad)) continue
             pad.restore(ps.st)
             pad.mute = ps.mute
-            pad.cut = ps.cut
         }
         Thor.engine.bpm = s.bpm
         Key.root = s.root

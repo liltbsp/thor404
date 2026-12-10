@@ -15,21 +15,12 @@ class PerformUI : ModeUI() {
     private val pointerPad = HashMap<Int, Int>()
     private var aPad = -1
     private val footer = arrayOf("REC", "RSMP", "HOLD", "ROLL", "VIS", "CUTOFF", "FN")
-    private val fnFooter = arrayOf("MUTE", "DELETE", "QUANT", "COPY", "CUTOFF", "UNMUTE", "DONE")
-    private val FN_HELP = arrayOf("TAP PADS TO MUTE / UNMUTE", "TAP A PAD, TAP AGAIN TO DELETE", "PADS LAND ON THE NEXT STEP", "TAP SOURCE PAD, THEN TARGET", "TAP PADS · CUTOFF PADS CUT EACH OTHER")
+    private val fnFooter = arrayOf("MUTE", "DELETE", "QUANT", "COPY", "UNMUTE", "DONE")
+    private val FN_HELP = arrayOf("TAP PADS TO MUTE / UNMUTE", "TAP A PAD, TAP AGAIN TO DELETE", "PADS LAND ON THE NEXT STEP", "TAP SOURCE PAD, THEN TARGET")
     @Volatile var fnPage = false
     private var fn = 0
     private var fnArmed = -1
 
-    /** Open the FN page straight on the CUTOFF tool (or close it if already there). */
-    fun cutoffPage() {
-        if (Thor.mode != ModeId.PERFORM || Thor.menuOpen || Browser.open) Modes.go(ModeId.PERFORM)
-        if (fnPage && fn == 4) { fnPage = false; Thor.toast("PADS"); return }
-        fnPage = true
-        fn = 4
-        fnArmed = -1
-        Thor.toast("CUTOFF · TAP PADS TO ADD / REMOVE")
-    }
 
     fun toggleFn() {
         if (Thor.mode != ModeId.PERFORM || Thor.menuOpen || Browser.open) Modes.go(ModeId.PERFORM)
@@ -428,7 +419,6 @@ class PerformUI : ModeUI() {
                 when {
                     pad.index == fnArmed -> if (fn == 3) "SOURCE" else "AGAIN?"
                     pad.mute -> "MUTE"
-                    fn == 4 && pad.cut -> "CUTOFF"
                     else -> null
                 }
             }
@@ -439,7 +429,7 @@ class PerformUI : ModeUI() {
                 val t = 58f + (fnArmed / 4) * (ph + 10f)
                 g.outline(l, t, l + pw, t + ph, if (fn == 1) Pal.RED else Pal.GREEN, 4f, 10f)
             }
-            Common.footer(g, fnFooter, { k -> k == fn || k == 6 }, { k -> if (k == 1) Pal.RED else if (k == 4) Pal.BLUE else Pal.OR })
+            Common.footer(g, fnFooter, { k -> k == fn || k == 5 }, { k -> if (k == 1) Pal.RED else Pal.OR })
             return
         }
         Common.bankStrip(g)
@@ -451,7 +441,7 @@ class PerformUI : ModeUI() {
                 2 -> Thor.hold
                 3 -> Thor.rollLatch
                 4 -> Thor.visMode > 0
-                5 -> Thor.pads[Thor.bank].any { it.cut }
+                5 -> Thor.cutoff
                 6 -> fnPage
                 else -> false
             }
@@ -487,16 +477,8 @@ class PerformUI : ModeUI() {
                 Thor.markUndo(p)
                 p.restore(src.snapshot())
                 p.mute = src.mute
-                p.cut = src.cut
                 Thor.toast("${src.label} COPIED TO ${p.label}")
                 fnArmed = -1
-            }
-            4 -> {
-                Thor.markUndo(p)
-                p.cut = !p.cut
-                Thor.cursor = pad
-                val n = Thor.pads[b].count { it.cut }
-                Thor.toast("${p.label} CUTOFF ${if (p.cut) "ON" else "OFF"} · $n IN GROUP")
             }
         }
     }
@@ -551,15 +533,15 @@ class PerformUI : ModeUI() {
                         return
                     }
                     when (val k = Common.footerHit(x, y, fnFooter.size)) {
-                        in 0..4 -> {
+                        in 0..3 -> {
                             fn = k
                             fnArmed = -1
                         }
-                        5 -> {
+                        4 -> {
                             for (p in Thor.pads[Thor.bank]) p.mute = false
                             Thor.toast("BANK ${Thor.bankName(Thor.bank)} UNMUTED")
                         }
-                        6 -> toggleFn()
+                        5 -> toggleFn()
                     }
                 }
                 VirtualView.UP -> pointerPad.remove(id)?.let { Thor.release(it) }
@@ -585,7 +567,7 @@ class PerformUI : ModeUI() {
                     2 -> Thor.toggleHoldTo(!Thor.hold)
                     3 -> Thor.rollLatch = !Thor.rollLatch
                     4 -> cycleVis()
-                    5 -> cutoffPage()
+                    5 -> Thor.toggleCutoff()
                     6 -> toggleFn()
                 }
             }

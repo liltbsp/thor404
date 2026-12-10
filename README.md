@@ -2,16 +2,23 @@
 
 An SP-404-style sampler for the AYN Thor. Pads go on the bottom touchscreen, the editor goes on the top screen, and every stick, trigger and button does something.
 
+## New in v0.8.9
+
+**SWING fixed, and a SWING knob.** Swing was only doing half of what it said: 62% sounded like 56%. It now works like an MPC. SWING% is the share of each 8th note that the first 16th gets, so 50% is straight, about 66% is a triplet feel, and 75% puts the off-beat 16th half a step late. The range now goes up to 80% for extra-heavy grooves.
+
+The panel on the right of the sequencer's top screen has a SWING knob. Drag it up or down to change swing 1% at a time, or tap it to jump through 54/58/62/66/70/75%. The readout says STRAIGHT, LIGHT SHUFFLE, SHUFFLE, TRIPLET or HEAVY, and undo covers it.
+
+**CUTOFF.** CUTOFF is an on/off switch, and you'll find it in the footer of the pads page and on the sequencer's bottom screen. When it's on:
+
+- every pad hit cuts off the pad that's still playing, in any bank;
+- hitting the same pad again cuts it and restarts it from the top of the chop;
+- hits that land on the same sequencer step all play, so a kick and a hat on one step don't cut each other.
+
+CUTOFF saves with the project, and the sequencer panel shows whether it's on.
+
 ## New in v0.8.8
 
-**SWING knob in the sequencer.** The panel on the right of the top screen now has a SWING knob. Drag it up or down to set swing in 1% steps, from 50% (straight) to 75% (heavy, triplet feel), or tap it to jump through the presets. The readout says STRAIGHT, LIGHT SHUFFLE, SHUFFLE or HEAVY / TRIPLET, and undo covers it. The SWING button on the bottom screen still works too.
-
-**CUTOFF pads.** Pads set to CUTOFF cut each other off, like open and closed hi-hats: when one CUTOFF pad plays, any other CUTOFF pad still ringing in the same bank stops. Pads that aren't set to CUTOFF are left alone. You can set it in two places:
-
-- **Pads page:** tap CUTOFF in the footer, then tap pads to add or remove them. The CUTOFF button lights up when the bank has any CUTOFF pads.
-- **Sequencer:** the CUTOFF button on the bottom screen turns it on or off for the cursor pad. CUTOFF lanes get a stripe in the lane list.
-
-CUTOFF pads are tagged CUTOFF. The setting saves with the project, copies with COPY, and undo covers it.
+**SWING knob and CUTOFF pads** (both reworked in v0.8.9, see above).
 
 ## New in v0.8.7
 
@@ -403,7 +410,7 @@ Same as before. In Android Studio: **File → Open** this folder, let Gradle syn
 - 32 patterns of up to 16 bars (256 steps), with 16 lanes. The top grid scrolls smoothly (drag, fling, pinch, FOLLOW), one per pad of the current bank. Hits from other banks keep playing.
 - **A:** toggle the step at the cursor · **right stick / D-pad:** move the cursor · **X:** live record · **Y:** copy this bar to the next (adds a bar if needed)
 - **Per-step settings ("locks"):** use left stick X to pick VELOCITY, PITCH, CHANCE, NUDGE (timing) or LENGTH, and left stick Y to change it. Steps with settings show a dot.
-- **Pad screen:** 16 step buttons for the cursor lane, **< BAR x/y >** to flip between bars, **BAR − / BAR +**, then LENGTH (1/2/4/8/16 bars), SWING (50–70%), COPY PG, CLEAR (tap twice), SONG+ (add this pattern to the song), SONG (song mode on/off), METRO.
+- **Pad screen:** 16 step buttons for the cursor lane, **< BAR x/y >** to flip between bars, **BAR − / BAR +**, then LENGTH (1/2/4/8/16 bars), SWING (50–80%), COPY PG, CLEAR (tap twice), SONG+ (add this pattern to the song), SONG (song mode on/off), METRO.
 - **Changing pattern:** Shift+D-pad left/right. While playing, the change waits for the end of the current pattern.
 
 ## Piano Roll
