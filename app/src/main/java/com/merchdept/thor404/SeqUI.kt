@@ -306,7 +306,7 @@ class SeqUI : ModeUI() {
         }
         row("LENGTH", "${Seq.bars} BAR" + (if (Seq.bars > 1) "S" else "") + " · ${pat.length} STEPS")
         row("SWING", "${Seq.swing}%")
-        row("CUTOFF", if (Thor.cutoff) "ON" else "OFF", Thor.cutoff)
+        row("CUTOFF", Thor.cutoffName, Thor.cutoff)
         row("EVENTS", "${pat.events.size}")
         row("RECORD", if (Seq.recording) "ARMED" else "OFF", Seq.recording)
         y += 8f
@@ -344,7 +344,7 @@ class SeqUI : ModeUI() {
         val pat = Seq.pattern
         val pad = Thor.cursorPad
         g.label("${pad.label} ${g.fit(pad.name, 4)}", 14f, 36f, 13f, Pal.TEXT, bold = true)
-        g.button(CUT_L, 14f, CUT_R, 48f, "CUTOFF", Thor.cutoff, Pal.BLUE, 11.5f)
+        g.button(CUT_L, 14f, CUT_R, 48f, Thor.cutoffLabel, Thor.cutoff, Pal.BLUE, 11.5f)
         g.button(206f, 14f, 244f, 48f, "<", false, Pal.OR, 15f)
         g.box(248f, 14f, 340f, 48f, Pal.PANEL, 8f)
         g.pixel("BAR ${Seq.page + 1}/${Seq.pages}", 294f, 40f, 22f, Pal.OR, Paint.Align.CENTER)

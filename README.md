@@ -2,6 +2,15 @@
 
 An SP-404-style sampler for the AYN Thor. Pads go on the bottom touchscreen, the editor goes on the top screen, and every stick, trigger and button does something.
 
+## New in v0.8.10
+
+**CUTOFF BANK mode.** The CUTOFF button now cycles through three settings: OFF, then CUT ALL, then CUT BANK.
+
+- **CUT ALL** works the way CUTOFF did in v0.8.9: any pad hit cuts whatever pad is still playing.
+- **CUT BANK** only lets pads cut pads in their own bank. A pads cut A pads, B pads cut B pads, and so on. A loop on bank B keeps playing while you play chops on bank A.
+
+In both modes, hitting the same pad again restarts it from the top, and hits on the same step still play together. The setting saves with the project. Projects saved with CUTOFF on in v0.8.9 open in CUT ALL.
+
 ## New in v0.8.9
 
 **SWING fixed, and a SWING knob.** Swing was only doing half of what it said: 62% sounded like 56%. It now works like an MPC. SWING% is the share of each 8th note that the first 16th gets, so 50% is straight, about 66% is a triplet feel, and 75% puts the off-beat 16th half a step late. The range now goes up to 80% for extra-heavy grooves.

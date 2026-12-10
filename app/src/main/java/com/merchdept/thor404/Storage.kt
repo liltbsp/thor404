@@ -600,7 +600,7 @@ object Storage {
         val o = JSONObject()
         o.put("current", Seq.current)
         o.put("swing", Seq.swing)
-        o.put("cutoff", Thor.cutoff)
+        o.put("cutoff", Thor.cutoffMode)
         o.put("songMode", Seq.songMode)
         o.put("halfTime", Seq.halfTime)
         o.put("song", JSONArray(Seq.song.toList()))
@@ -629,9 +629,11 @@ object Storage {
             p.length = 16
             p.events = emptyArray()
         }
-        Thor.cutoff = false
+        Thor.cutoffMode = 0
         if (o == null) return
-        Thor.cutoff = o.optBoolean("cutoff", false)
+        // v0.8.9 saved CUTOFF as true/false; v0.8.10+ saves 0 OFF / 1 ALL / 2 BANK
+        val cm = o.optInt("cutoff", -1)
+        Thor.cutoffMode = if (cm >= 0) cm.coerceIn(0, 2) else if (o.optBoolean("cutoff", false)) 1 else 0
         Seq.current = o.optInt("current", 0).coerceIn(0, Seq.PATTERNS - 1)
         Seq.swing = o.optInt("swing", 50).coerceIn(50, Seq.SWING_MAX)
         Seq.songMode = o.optBoolean("songMode", false)

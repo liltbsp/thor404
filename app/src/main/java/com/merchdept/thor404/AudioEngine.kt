@@ -811,7 +811,7 @@ class AudioEngine(val sr: Int) {
 
     private fun startPad(bank: Int, pad: Int, vel: Float, pitch: Int, loopToggle: Boolean, delay: Int, releaseAfter: Int) {
         val p = Thor.pads[bank][pad]
-        if (Thor.cutoff && bank in 0..9 && pad in 0 until Thor.PADS) cutOff(delay)
+        if (Thor.cutoff && bank in 0..9 && pad in 0 until Thor.PADS) cutOff(bank, delay)
         val patch = p.synth
         if (patch != null) {
             if (bank !in 0..9 || pad !in 0 until Thor.PADS) return
@@ -846,15 +846,19 @@ class AudioEngine(val sr: Int) {
      * CUTOFF: a new pad hit at [delay] cuts every pad sound already going (in practice the last pad played),
      * including the same pad, which then starts again from the top. Hits that start together (same step,
      * same block) don't cut each other, so a kick and a hat on one step both play.
+     * In BANK mode only pads in the same bank as the new hit get cut.
      */
-    private fun cutOff(delay: Int) {
+    private fun cutOff(bank: Int, delay: Int) {
+        val only = if (Thor.cutoffMode == 2) bank else -1
         for (v in voices) {
             if (v.data == null || v.bank !in 0..9 || v.pad !in 0 until Thor.PADS || v.fade >= 0) continue
+            if (only >= 0 && v.bank != only) continue
             if (v.born == renderCount && v.delay >= delay) continue
             val k = max(0, delay - v.delay)
             v.killIn = if (v.killIn >= 0) min(v.killIn, k) else k
         }
         for (b in 0 until 10) for (op in 0 until Thor.PADS) {
+            if (only >= 0 && b != only) continue
             val inst = synths[b][op] ?: continue
             if (synthBorn[b][op] >= 0 && synthBorn[b][op] < renderCount) { inst.allOff(); synthBorn[b][op] = -1L }
         }

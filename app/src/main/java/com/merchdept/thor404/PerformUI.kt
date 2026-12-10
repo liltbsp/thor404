@@ -434,6 +434,7 @@ class PerformUI : ModeUI() {
         }
         Common.bankStrip(g)
         Common.padGrid(g, now, 58f, 548f)
+        footer[5] = Thor.cutoffLabel
         Common.footer(g, footer, { k ->
             when (k) {
                 0 -> Thor.recPad >= 0

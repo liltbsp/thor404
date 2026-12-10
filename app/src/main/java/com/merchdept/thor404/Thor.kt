@@ -228,12 +228,22 @@ object Thor {
     @Volatile var shift = false
     @Volatile var shiftLock = false
     @Volatile var hold = false
-    /** CUTOFF: each pad hit cuts off whatever pad is still sounding; the same pad again restarts from its start. */
-    @Volatile var cutoff = false
+    /**
+     * CUTOFF: each pad hit cuts off whatever pad is still sounding; the same pad again restarts from its start.
+     * 0 OFF · 1 ALL (any pad cuts any pad) · 2 BANK (pads only cut pads in their own bank).
+     */
+    @Volatile var cutoffMode = 0
+    val cutoff: Boolean get() = cutoffMode > 0
+    val cutoffLabel: String get() = when (cutoffMode) { 1 -> "CUT ALL"; 2 -> "CUT BANK"; else -> "CUTOFF" }
+    val cutoffName: String get() = when (cutoffMode) { 1 -> "ALL"; 2 -> "BANK"; else -> "OFF" }
 
     fun toggleCutoff() {
-        cutoff = !cutoff
-        toast(if (cutoff) "CUTOFF ON · EACH PAD CUTS THE LAST ONE" else "CUTOFF OFF")
+        cutoffMode = (cutoffMode + 1) % 3
+        toast(when (cutoffMode) {
+            1 -> "CUTOFF ALL · EACH PAD CUTS THE LAST ONE"
+            2 -> "CUTOFF BANK · PADS ONLY CUT THEIR OWN BANK"
+            else -> "CUTOFF OFF"
+        })
     }
     @Volatile var rollButton = false
     @Volatile var rollLatch = false
