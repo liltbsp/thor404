@@ -2,6 +2,17 @@
 
 An SP-404-style sampler for the AYN Thor. Pads go on the bottom touchscreen, the editor goes on the top screen, and every stick, trigger and button does something.
 
+## New in v0.8.8
+
+**SWING knob in the sequencer.** The panel on the right of the top screen now has a SWING knob. Drag it up or down to set swing in 1% steps, from 50% (straight) to 75% (heavy, triplet feel), or tap it to jump through the presets. The readout says STRAIGHT, LIGHT SHUFFLE, SHUFFLE or HEAVY / TRIPLET, and undo covers it. The SWING button on the bottom screen still works too.
+
+**CUTOFF pads.** Pads set to CUTOFF cut each other off, like open and closed hi-hats: when one CUTOFF pad plays, any other CUTOFF pad still ringing in the same bank stops. Pads that aren't set to CUTOFF are left alone. You can set it in two places:
+
+- **Pads page:** tap CUTOFF in the footer, then tap pads to add or remove them. The CUTOFF button lights up when the bank has any CUTOFF pads.
+- **Sequencer:** the CUTOFF button on the bottom screen turns it on or off for the cursor pad. CUTOFF lanes get a stripe in the lane list.
+
+CUTOFF pads are tagged CUTOFF. The setting saves with the project, copies with COPY, and undo covers it.
+
 ## New in v0.8.7
 
 **HI-SCORE: a video-game lead synth + sampler.** It's a new page (MENU > HI-SCORE, or the page drawer). MAKE SYNTH puts the sound on the cursor pad, and from there it plays from pads, the piano roll and the sequencer, and saves with the project.

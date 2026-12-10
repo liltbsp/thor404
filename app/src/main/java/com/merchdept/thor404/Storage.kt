@@ -465,6 +465,7 @@ object Storage {
                 o.put("gain", pad.gain.toDouble())
                 o.put("keys", pad.chromatic)
                 o.put("mute", pad.mute)
+                o.put("cut", pad.cut)
                 if (pad.slices.isNotEmpty()) o.put("slices", JSONArray(pad.slices.toList()))
                 if (syn != null) {
                     o.put("synth", patchJson(syn))
@@ -570,6 +571,7 @@ object Storage {
             pad.gain = o.optDouble("gain", 1.0).toFloat()
             pad.chromatic = o.optBoolean("keys", false)
             pad.mute = o.optBoolean("mute", false)
+            pad.cut = o.optBoolean("cut", false)
             val sl = o.optJSONArray("slices")
             if (sl != null) pad.slices = IntArray(sl.length()) { sl.optInt(it) }.filter { it in 0 until len }.toIntArray()
         }

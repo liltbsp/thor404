@@ -55,6 +55,8 @@ class AudioEngine(val sr: Int) {
         var fadeLen = 96
         var delay = 0
         var releaseAt = -1
+        /** CUTOFF: samples left (after delay) before another pad cuts this voice off; -1 = never. */
+        var killIn = -1
     }
 
     private class Pending {
@@ -458,6 +460,10 @@ class AudioEngine(val sr: Int) {
                     if (v.releaseAt == 0 && v.fade < 0) fadeOut(v, sr / 40)
                     v.releaseAt--
                 }
+                if (v.killIn >= 0) {
+                    if (v.killIn == 0 && v.fade < 0) fadeOut(v, 96)
+                    v.killIn--
+                }
                 if (v.pos >= v.end) {
                     if (v.loop && v.end - v.loopStart > 16) {
                         v.pos = v.loopStart + (v.pos - v.end)
@@ -798,6 +804,7 @@ class AudioEngine(val sr: Int) {
 
     private fun startPad(bank: Int, pad: Int, vel: Float, pitch: Int, loopToggle: Boolean, delay: Int, releaseAfter: Int) {
         val p = Thor.pads[bank][pad]
+        if (p.cut && bank in 0..9) cutOthers(bank, pad, delay)
         val patch = p.synth
         if (patch != null) {
             if (bank !in 0..9 || pad !in 0 until Thor.PADS) return
@@ -825,6 +832,20 @@ class AudioEngine(val sr: Int) {
         val ls = if (p.mode == 2) p.loopStart.coerceIn(start, end - 2) else start
         val rate = 2.0.pow((p.pitch + pitch) / 12.0)
         startVoice(s.data, start, end, ls, loop, rate, vel * p.gain, bank, pad, pitch, delay, releaseAfter)
+    }
+
+    /** CUTOFF: a CUTOFF pad starting at [delay] cuts every other CUTOFF pad in its bank at that same sample. */
+    private fun cutOthers(bank: Int, pad: Int, delay: Int) {
+        for (v in voices) {
+            if (v.data == null || v.bank != bank || v.pad == pad || v.pad !in 0 until Thor.PADS || v.fade >= 0) continue
+            if (!Thor.pads[bank][v.pad].cut || v.delay > delay) continue
+            val k = delay - v.delay
+            v.killIn = if (v.killIn >= 0) min(v.killIn, k) else k
+        }
+        for (op in 0 until Thor.PADS) {
+            if (op == pad || !Thor.pads[bank][op].cut) continue
+            synths[bank][op]?.allOff()
+        }
     }
 
     private fun releaseSynth(bank: Int, pad: Int, pitch: Int) {
@@ -891,6 +912,7 @@ class AudioEngine(val sr: Int) {
         best.fadeLen = 96
         best.delay = delay
         best.releaseAt = releaseAfter
+        best.killIn = -1
         best.age = ++ageCounter
     }
 

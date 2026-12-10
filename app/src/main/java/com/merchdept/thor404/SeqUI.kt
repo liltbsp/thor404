@@ -131,6 +131,7 @@ class SeqUI : ModeUI() {
             val sel = lane == Thor.cursor
             g.box(14f, y + 1f, GL - 8f, y + rh - 1f, if (sel) Pal.LINE else Pal.BAR, 3f)
             if (sel) g.outline(14f, y + 1f, GL - 8f, y + rh - 1f, Pal.OR, 1f, 3f)
+            if (pad.cut) g.box(14f, y + 2f, 17f, y + rh - 2f, Pal.BLUE, 1.5f)
             g.label(g.fit(pad.name, 10), 20f, y + rh / 2f + 4f, 10.5f, if (pad.empty) Pal.DIM else if (pad.mute) Pal.RED else Pal.TEXT, bold = sel)
         }
         g.c.save()
@@ -181,7 +182,75 @@ class SeqUI : ModeUI() {
         panel(g)
     }
 
+    // ---- SWING knob (top-right panel): drag up / down, tap for the next preset amount
+    private val SK_X = 890f
+    private val SK_Y = 432f
+    private val SK_R = 24f
+    private var swingDrag = -1
+    private var swingY0 = 0f
+    private var swingV0 = 50
+    private var swingMoved = false
+    private val skPath by lazy { android.graphics.Path() }
+    private val skPaint by lazy { Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND } }
+
+    private fun skArc(g: Gfx, from: Float, to: Float, color: Int, w: Float) {
+        if (to - from < 0.004f) return
+        skPath.reset()
+        val steps = maxOf(2, ((to - from) * 36).toInt())
+        for (i in 0..steps) {
+            val n = from + (to - from) * i / steps
+            val a = Math.toRadians(135.0 + 270.0 * n)
+            val px = SK_X + (Math.cos(a) * (SK_R + 7f)).toFloat()
+            val py = SK_Y + (Math.sin(a) * (SK_R + 7f)).toFloat()
+            if (i == 0) skPath.moveTo(px, py) else skPath.lineTo(px, py)
+        }
+        skPaint.color = color
+        skPaint.strokeWidth = w
+        g.c.drawPath(skPath, skPaint)
+    }
+
+    private fun swingKnob(g: Gfx, l: Float) {
+        val v = ((Seq.swing - 50) / 25f).coerceIn(0f, 1f)
+        g.label("SWING", l + 12f, SK_Y - 12f, 12f, if (swingDrag >= 0) Pal.OR else Pal.TEXT, bold = true)
+        g.pixel("${Seq.swing}%", l + 12f, SK_Y + 22f, 30f, Pal.OR)
+        g.label(if (Seq.swing == 50) "STRAIGHT" else if (Seq.swing <= 58) "LIGHT SHUFFLE" else if (Seq.swing <= 66) "SHUFFLE" else "HEAVY / TRIPLET",
+            l + 92f, SK_Y + 18f, 9.5f, Pal.DIM, bold = true)
+        skArc(g, 0f, 1f, Pal.LINE, 5f)
+        skArc(g, 0f, v, Pal.OR, 5f)
+        g.circle(SK_X, SK_Y, SK_R, Pal.RUB_D)
+        g.ring(SK_X, SK_Y, SK_R, if (swingDrag >= 0) Pal.OR2 else Pal.RUB_D_B, if (swingDrag >= 0) 2f else 1f)
+        val a = Math.toRadians(135.0 + 270.0 * v)
+        g.line(SK_X + (Math.cos(a) * 7).toFloat(), SK_Y + (Math.sin(a) * 7).toFloat(),
+            SK_X + (Math.cos(a) * (SK_R - 4)).toFloat(), SK_Y + (Math.sin(a) * (SK_R - 4)).toFloat(), Pal.OR, 3f)
+    }
+
+    /** True when the touch belongs to the swing knob. */
+    private fun swingTouch(x: Float, y: Float, action: Int, id: Int): Boolean {
+        when (action) {
+            VirtualView.DOWN -> {
+                if (x < 712f || y !in (SK_Y - SK_R - 26f)..(SK_Y + SK_R + 20f)) return false
+                swingDrag = id; swingY0 = y; swingV0 = Seq.swing; swingMoved = false
+                return true
+            }
+            VirtualView.MOVE -> {
+                if (id != swingDrag) return false
+                if (!swingMoved && kotlin.math.abs(y - swingY0) < 6f) return true
+                swingMoved = true
+                Seq.swing = (swingV0 + ((swingY0 - y) / 6f).toInt()).coerceIn(50, 75)
+                return true
+            }
+            VirtualView.UP -> {
+                if (id != swingDrag) return false
+                swingDrag = -1
+                if (!swingMoved) Seq.cycleSwing()
+                return true
+            }
+        }
+        return false
+    }
+
     override fun touchTop(x: Float, y: Float, action: Int, id: Int) {
+        if (swingTouch(x, y, action, id)) return
         val now = Common.now()
         val rh = (GB - GT) / 16f
         // FOLLOW chip
@@ -243,6 +312,7 @@ class SeqUI : ModeUI() {
         y += 8f
         val pad = Thor.cursorPad
         g.label("STEP ${Seq.cursorStep + 1} · ${pad.label}", l + 12f, y, 12f, Pal.TEXT, bold = true)
+        if (pad.cut) g.label("CUTOFF", 934f, y, 11f, Pal.BLUE, Paint.Align.RIGHT, true)
         y += 20f
         val e = Seq.find(Thor.bank, Thor.cursor, Seq.cursorStep)
         if (e == null) {
@@ -265,6 +335,7 @@ class SeqUI : ModeUI() {
                 line++
             }
         }
+        swingKnob(g, l)
         g.label("A step  X rec  Y copy bar  B back", l + 12f, 488f, 9.5f, Pal.DIM)
         g.label("R-STICK cursor  L-STICK lock < > value", l + 12f, 502f, 9.5f, Pal.DIM)
         g.label("SHIFT+D-PAD < > pattern · SHIFT+X ptn seq", l + 12f, 516f, 9.5f, Pal.DIM)
@@ -273,7 +344,8 @@ class SeqUI : ModeUI() {
     override fun drawBottom(g: Gfx, now: Long) {
         val pat = Seq.pattern
         val pad = Thor.cursorPad
-        g.label("${pad.label} ${g.fit(pad.name, 8)}", 14f, 36f, 13f, Pal.TEXT, bold = true)
+        g.label("${pad.label} ${g.fit(pad.name, 4)}", 14f, 36f, 13f, Pal.TEXT, bold = true)
+        g.button(CUT_L, 14f, CUT_R, 48f, "CUTOFF", pad.cut, Pal.BLUE, 11.5f)
         g.button(206f, 14f, 244f, 48f, "<", false, Pal.OR, 15f)
         g.box(248f, 14f, 340f, 48f, Pal.PANEL, 8f)
         g.pixel("BAR ${Seq.page + 1}/${Seq.pages}", 294f, 40f, 22f, Pal.OR, Paint.Align.CENTER)
@@ -308,8 +380,24 @@ class SeqUI : ModeUI() {
         })
     }
 
+    private val CUT_L = 122f
+    private val CUT_R = 200f
+
+    /** CUTOFF on the cursor pad: CUTOFF pads in a bank cut each other off (hi-hat choke). */
+    fun toggleCut() {
+        val p = Thor.cursorPad
+        Thor.markUndo(p)
+        p.cut = !p.cut
+        val n = Thor.pads[Thor.bank].count { it.cut }
+        Thor.toast("${p.label} CUTOFF ${if (p.cut) "ON" else "OFF"} · $n IN GROUP")
+    }
+
     override fun touchBottom(x: Float, y: Float, action: Int, id: Int) {
         if (action != VirtualView.DOWN) return
+        if (y in 14f..48f && x in CUT_L..CUT_R) {
+            toggleCut()
+            return
+        }
         if (y in 14f..48f && x >= 206f) {
             when {
                 x < 246f -> gotoPage(Seq.page - 1)

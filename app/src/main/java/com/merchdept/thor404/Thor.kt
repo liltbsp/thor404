@@ -125,6 +125,8 @@ class Pad(val bank: Int, val index: Int) {
     @Volatile var gain = 1f
     @Volatile var chromatic = false
     @Volatile var mute = false
+    /** CUTOFF: triggering this pad cuts off every other CUTOFF pad in the same bank. */
+    @Volatile var cut = false
     @Volatile var slices: IntArray = IntArray(0)
     /** When set, this pad is a NOVA synth instrument instead of a sample. */
     @Volatile var synth: Patch? = null
@@ -154,6 +156,7 @@ class Pad(val bank: Int, val index: Int) {
         mode = 0
         chromatic = false
         mute = false
+        cut = false
     }
 
     fun snapshot() = PadState(sample, name, kind, builtin, start, end, loopStart, mode, pitch, gain, chromatic, slices, synth?.copy())

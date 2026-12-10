@@ -489,6 +489,7 @@ object Common {
             g.label("${i + 1}", l + 10f, t + 22f, 13f, ink)
             val tag = sub(pad) ?: when {
                 pad.mute -> "MUTE"
+                pad.cut -> "CUTOFF"
                 Thor.engine.isLooping(bank, i) -> "LOOP"
                 pad.isSynth -> "SYNTH"
                 pad.chromatic -> "KEYS"
@@ -496,7 +497,7 @@ object Common {
                 pad.mode == 2 -> "LOOP"
                 else -> null
             }
-            if (tag != null) g.label(tag, r - 10f, t + 22f, 11f, if (lit) Pal.BG else if (pad.mute) Pal.RED else Pal.OR, Paint.Align.RIGHT, true)
+            if (tag != null) g.label(tag, r - 10f, t + 22f, 11f, if (lit) Pal.BG else if (pad.mute) Pal.RED else if (tag == "CUTOFF") Pal.BLUE else Pal.OR, Paint.Align.RIGHT, true)
             g.label(g.fit(pad.name, 12), l + 10f, b - 16f, 13f, if (lit) Pal.BG else if (pad.empty) Pal.DIM else Pal.TEXT, bold = true)
             // Button mode legend: which controller button plays this pad
             ButtonMode.glyph(i)?.let { gl ->
