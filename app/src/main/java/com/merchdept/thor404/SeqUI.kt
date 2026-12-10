@@ -64,6 +64,18 @@ class SeqUI : ModeUI() {
         Seq.replace(e, n)
     }
 
+    /** Overlay for an empty step: odd beats warm (accent), odd bars light, both where they meet. 0 = none. */
+    private fun stepTint(step: Int): Int {
+        val oddBeat = (step / 4) % 2 == 1
+        val oddBar = (step / 16) % 2 == 1
+        return when {
+            oddBeat && oddBar -> Pal.alpha(Pal.mix(Pal.OR, Pal.TEXT, 0.35f), 44)
+            oddBeat -> Pal.alpha(Pal.OR, 34)
+            oddBar -> Pal.alpha(Pal.TEXT, 16)
+            else -> 0
+        }
+    }
+
     private fun stepX(step: Float, cw: Float) = GL + (step - scroll.pos) * cw
 
     override fun drawTop(g: Gfx, now: Long) {
@@ -128,8 +140,13 @@ class SeqUI : ModeUI() {
             val y = GT + lane * rh
             for (step in first..last) {
                 val x = stepX(step.toFloat(), cw)
-                val beatShade = if ((step / 4) % 2 == 0) Pal.PANEL else Pal.BAR
-                g.box(x + gap, y + 1f, x + cw - gap, y + rh - 1f, if (step == play) Pal.LINE else beatShade, if (cw > 10f) 3f else 1f)
+                val rad = if (cw > 10f) 3f else 1f
+                g.box(x + gap, y + 1f, x + cw - gap, y + rh - 1f, if (step == play) Pal.LINE else Pal.PANEL, rad)
+                // every other beat (4 steps) gets a warm tint, every other bar a light one, so beats and bars read at a glance
+                if (step != play) {
+                    val tint = stepTint(step)
+                    if (tint != 0) g.box(x + gap, y + 1f, x + cw - gap, y + rh - 1f, tint, rad)
+                }
             }
         }
         // bar lines
@@ -273,7 +290,8 @@ class SeqUI : ModeUI() {
             val e = Seq.find(Thor.bank, Thor.cursor, step)
             val inPat = step < pat.length
             val col = when (pad.kind) { 1 -> Pal.OR; 2 -> Pal.BLUE; else -> Pal.TEXT2 }
-            g.box(l, t, l + w, t + h, if (e != null) col else if ((s / 4) % 2 == 0) Pal.PANEL else Pal.RUB, 10f)
+            g.box(l, t, l + w, t + h, if (e != null) col else Pal.PANEL, 10f)
+            if (e == null) { val tint = stepTint(step); if (tint != 0) g.box(l, t, l + w, t + h, tint, 10f) }
             g.outline(l, t, l + w, t + h, if (step == play) Pal.GREEN else Pal.BORDER, if (step == play) 3f else 1f, 10f)
             if (step == Seq.cursorStep) g.outline(l + 4f, t + 4f, l + w - 4f, t + h - 4f, Pal.TEXT, 1.5f, 8f)
             g.label("${step + 1}", l + 10f, t + 22f, 14f, if (e != null) Pal.BG else Pal.TEXT2, bold = true)

@@ -9,9 +9,15 @@ import kotlin.math.min
  * outlines, chamfered corners (top-left and bottom-right cut), hard sticker shadows, circuit-track
  * bands, chevron arrows, barcode ticks, hazard stripes and tiny corporate type. No gradients.
  * Uses its own light palettes (see Theme.FLAT).
+ *
+ * ORBIT is the circle-based variant of the same system: the same palettes, outlines and sticker
+ * shadows, but pills and rounded panels instead of chamfers, orbit rings in the field, and round
+ * stickers (planets, targets, eclipses, halftone dots).
  */
 object Flat {
-    val on: Boolean get() = Theme.style == Theme.FLAT_Y2K
+    val on: Boolean get() = Theme.style == Theme.FLAT_Y2K || Theme.style == Theme.ORBIT
+    val orbit: Boolean get() = Theme.style == Theme.ORBIT
+    private val rf = android.graphics.RectF()
 
     private val WHITE = 0xFFFFFFFF.toInt()
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -25,6 +31,16 @@ object Flat {
 
     /** A rectangle with its top-left and bottom-right corners cut at 45 degrees. */
     fun chamfer(l: Float, t: Float, r: Float, b: Float, radius: Float): Path {
+        if (orbit) {
+            // Orbit: short things are pills, panels get generous round corners
+            val h = b - t
+            val w = r - l
+            val rr = if (h <= 54f || w <= 54f) min(w, h) / 2f else min(maxOf(radius * 2.2f, 16f), min(w, h) / 2f)
+            path.reset()
+            rf.set(l, t, r, b)
+            path.addRoundRect(rf, rr, rr, Path.Direction.CW)
+            return path
+        }
         val c = min(radius * 1.2f, min(r - l, b - t) / 3f).coerceAtLeast(0f)
         path.reset()
         path.moveTo(l + c, t)
@@ -92,6 +108,29 @@ object Flat {
         val c = g.c
         fill.color = Pal.BG
         c.drawRect(0f, 0f, w, h, fill)
+        if (orbit) {
+            // orbit rings off one corner, and a dotted barcode along the bottom
+            val cx = if (top) w - 40f else w + 20f
+            val cy = if (top) h + 30f else -20f
+            for ((k, r) in floatArrayOf(90f, 130f, 170f, 230f).withIndex()) {
+                stroke.color = Pal.alpha(Pal.BORDER, 40 + 10 * k)
+                stroke.strokeWidth = 1.4f
+                c.drawCircle(cx, cy, r, stroke)
+            }
+            val a = (now % 24000L) / 24000f * 6.2832f
+            fill.color = Pal.alpha(Pal.BORDER, 150)
+            c.drawCircle(cx + 130f * kotlin.math.cos(a), cy + 130f * kotlin.math.sin(a), 4f, fill)
+            var x = 26f
+            var i = 0
+            while (x < w - 26f) {
+                val r = floatArrayOf(1.2f, 2.2f, 1.6f, 3f, 1.2f, 2.6f)[i % 6]
+                fill.color = Pal.alpha(Pal.BORDER, 140)
+                if (i % 13 != 12) c.drawCircle(x, h - 7f, r, fill)
+                x += r * 2f + floatArrayOf(3f, 5f, 3f, 7f)[i % 4]
+                i++
+            }
+            return
+        }
         for (row in 0 until 7) for (col in 0 until 12) {
             val rad = 3f * (1f - col / 12f) * (1f - row / 9f)
             if (rad < 0.4f) continue
@@ -118,8 +157,12 @@ object Flat {
     // width, height of each sticker type: track, chevrons, dots, hazard, tag
     private val SW = floatArrayOf(190f, 170f, 64f, 34f, 150f)
     private val SH = floatArrayOf(92f, 22f, 16f, 34f, 12f)
+    // Orbit sticker types: planet in orbit, target, halftone, dots, eclipse, tag
+    private val OW = floatArrayOf(130f, 48f, 96f, 82f, 44f, 150f)
+    private val OH = floatArrayOf(74f, 48f, 56f, 14f, 44f, 12f)
 
     fun stickers(g: Gfx, w: Float, h: Float, now: Long, top: Boolean) {
+        if (orbit) return orbitStickers(g, w, h, now, top)
         val arr = spots.getOrPut(top) { Array(6) { Spot() } }
         if (now - (spotAt[top] ?: 0L) > 700 || spotMarks[top] != g.marks) {
             spotAt[top] = now
@@ -172,6 +215,113 @@ object Flat {
                 }
                 3 -> hazard(g, o.x + SW[3] / 2f, o.y + SH[3] / 2f, SW[3])
                 4 -> g.label(if (top) "THOR-404 // SAMPLING SYSTEMS™" else "I/O DEVICE · FLAT EDITION", o.x, o.y + 10f, 8.5f, Pal.BORDER, bold = true)
+            }
+        }
+    }
+
+    private val ospots = HashMap<Boolean, Array<Spot>>()
+    private val ospotN = HashMap<Boolean, Int>()
+    private val ospotAt = HashMap<Boolean, Long>()
+    private val ospotMarks = HashMap<Boolean, Int>()
+
+    /** Orbit: round stickers, placed only in empty space (same placement as Flat Y2K). */
+    private fun orbitStickers(g: Gfx, w: Float, h: Float, now: Long, top: Boolean) {
+        val arr = ospots.getOrPut(top) { Array(6) { Spot() } }
+        if (now - (ospotAt[top] ?: 0L) > 700 || ospotMarks[top] != g.marks) {
+            ospotAt[top] = now
+            ospotMarks[top] = g.marks
+            g.buildOccupancy(w, h)
+            var n = 0
+            for ((order, type) in intArrayOf(0, 1, 2, 4, 3, 5).withIndex()) {
+                val sw = OW[type]
+                val sh = OH[type]
+                var found = false
+                val fromRight = order % 2 == 0
+                var y = h - 16f - sh
+                while (y > 40f && !found) {
+                    var x = if (fromRight) w - 16f - sw else 16f
+                    while ((if (fromRight) x > 16f else x < w - 16f - sw) && !found) {
+                        val clear = g.free(x - 8f, y - 8f, x + sw + 8f, y + sh + 8f) &&
+                            (0 until n).none { k -> val o = arr[k]; x < o.x + OW[o.type] + 14f && x + sw + 14f > o.x && y < o.y + OH[o.type] + 14f && y + sh + 14f > o.y }
+                        if (clear) {
+                            arr[n].type = type; arr[n].x = x; arr[n].y = y
+                            n++
+                            found = true
+                        }
+                        x += if (fromRight) -16f else 16f
+                    }
+                    y -= 14f
+                }
+                if (n >= arr.size) break
+            }
+            ospotN[top] = n
+        }
+        val t = now / 1000f
+        val c = g.c
+        for (k in 0 until (ospotN[top] ?: 0)) {
+            val o = arr[k]
+            val cx = o.x + OW[o.type] / 2f
+            val cy = o.y + OH[o.type] / 2f
+            when (o.type) {
+                0 -> {
+                    // planet with a tilted orbit and a moon going round
+                    c.save()
+                    c.rotate(-18f, cx, cy)
+                    stroke.color = Pal.BORDER; stroke.strokeWidth = 1.8f
+                    rf.set(cx - 62f, cy - 26f, cx + 62f, cy + 26f)
+                    c.drawOval(rf, stroke)
+                    c.restore()
+                    fill.color = Pal.OR2
+                    c.drawCircle(cx, cy, 15f, fill)
+                    stroke.strokeWidth = 2.2f
+                    c.drawCircle(cx, cy, 15f, stroke)
+                    val a = t * 0.9f
+                    val mx = 62f * kotlin.math.cos(a); val my = 26f * kotlin.math.sin(a)
+                    val rad = Math.toRadians(-18.0)
+                    fill.color = Pal.BORDER
+                    c.drawCircle(cx + (mx * Math.cos(rad) - my * Math.sin(rad)).toFloat(), cy + (mx * Math.sin(rad) + my * Math.cos(rad)).toFloat(), 4.5f, fill)
+                }
+                1 -> {
+                    for (i in 0 until 4) {
+                        fill.color = if (i % 2 == 0) Pal.OR else Pal.PANEL
+                        c.drawCircle(cx, cy, 22f * (1f - i * 0.24f), fill)
+                    }
+                    stroke.color = Pal.BORDER; stroke.strokeWidth = 2f
+                    c.drawCircle(cx, cy, 22f, stroke)
+                    fill.color = Pal.BORDER
+                    c.drawCircle(cx, cy, 2.6f, fill)
+                }
+                2 -> for (r in 0 until 5) for (col in 0 until 10) {
+                    val rad = 3.4f * (1f - col / 10f) * (1f - r / 7f)
+                    if (rad < 0.5f) continue
+                    fill.color = Pal.alpha(Pal.BORDER, 120)
+                    c.drawCircle(o.x + 5f + col * 10f, o.y + 6f + r * 10f, rad, fill)
+                }
+                3 -> {
+                    val lit = (t * 2f).toInt() % 5
+                    for (i in 0 until 5) {
+                        fill.color = if (i <= lit) Pal.OR else Pal.PANEL
+                        c.drawCircle(o.x + 7f + i * 17f, cy, 6f, fill)
+                        stroke.color = Pal.BORDER; stroke.strokeWidth = 1.8f
+                        c.drawCircle(o.x + 7f + i * 17f, cy, 6f, stroke)
+                    }
+                }
+                4 -> {
+                    fill.color = Pal.OR
+                    c.drawCircle(cx, cy, 20f, fill)
+                    path.reset()
+                    path.moveTo(cx, cy - 20f)
+                    rf.set(cx - 20f, cy - 20f, cx + 20f, cy + 20f)
+                    path.arcTo(rf, -90f, 180f)
+                    rf.set(cx - 11f, cy - 20f, cx + 11f, cy + 20f)
+                    path.arcTo(rf, 90f, -180f)
+                    path.close()
+                    fill.color = Pal.PANEL
+                    c.drawPath(path, fill)
+                    stroke.color = Pal.BORDER; stroke.strokeWidth = 2.2f
+                    c.drawCircle(cx, cy, 20f, stroke)
+                }
+                5 -> g.label(if (top) "THOR-404 // ORBIT SYSTEMS" else "I/O DEVICE · ORBIT EDITION", o.x, o.y + 10f, 8.5f, Pal.BORDER, bold = true)
             }
         }
     }
@@ -233,6 +383,11 @@ object Flat {
     fun frame(g: Gfx, w: Float, h: Float) {
         stroke.color = Pal.BORDER
         stroke.strokeWidth = 3f
+        if (orbit) {
+            rf.set(1.5f, 1.5f, w - 1.5f, h - 1.5f)
+            g.c.drawRoundRect(rf, 16f, 16f, stroke)
+            return
+        }
         g.c.drawRect(1.5f, 1.5f, w - 1.5f, h - 1.5f, stroke)
     }
 }

@@ -98,7 +98,44 @@ object P {
     val VOL = d("VOLUME", 0f, 1f, 0.7f)
     val PAN = d("PAN", -1f, 1f, 0f)
 
+    // ---- HI-SCORE (the chip engine). Appended, so patches saved before keep loading unchanged.
+    /** 0 = NOVA wavetables, 1 = HI-SCORE chip oscillators (+ sample layers). */
+    val ENGINE = d("ENGINE", 0f, 1f, 0f, INT)
+    val CHIP_A = d("WAVE", 0f, 4f, 0f, INT)
+    val SHAPE_A = d("SHAPE", 0f, 1f, 0.35f)
+    val CHIP_B = d("WAVE", 0f, 4f, 4f, INT)
+    val SHAPE_B = d("SHAPE", 0f, 1f, 0.4f)
+    val CRUSH = d("CRUSH", 0f, 1f, 0f)
+    val VIB = d("VIBRATO", 0f, 1f, 0f)
+    val VIB_RATE = d("VIB RATE", 0f, 1f, 0.5f)
+    /** Sample layers: 0 none, 1..50 the HI-SCORE pack, 51+ a pad (bank * 16 + pad + 51). */
+    val S_A = d("SAMPLE A", 0f, 255f, 0f, INT)
+    val S_A_LVL = d("MIX", 0f, 1f, 0.4f)
+    val S_A_PITCH = d("PITCH", -24f, 24f, 0f, INT)
+    val S_A_START = d("START", 0f, 0.9f, 0f)
+    val S_A_REV = d("REVERSE", 0f, 1f, 0f, BOOL)
+    val S_B = d("SAMPLE B", 0f, 255f, 0f, INT)
+    val S_B_LVL = d("MIX", 0f, 1f, 0.3f)
+    val S_B_PITCH = d("PITCH", -24f, 24f, 0f, INT)
+    val S_B_START = d("START", 0f, 0.9f, 0f)
+    val S_B_REV = d("REVERSE", 0f, 1f, 0f, BOOL)
+    /** WATERFALL arp: notes ring over each other for RING steps. */
+    val WF = d("WATERFALL", 0f, 1f, 0f, BOOL)
+    val WF_RING = d("RING", 1f, 4f, 3f, INT)
+    val ARP_SWING = d("SWING", 0f, 0.5f, 0f)
+    /** CHORD LOCK: each white key plays one of 8 chord slots (6 notes each, -1 = empty). */
+    val CL = d("CHORD LOCK", 0f, 1f, 0f, BOOL)
+    const val CL_N = 6
+    private val DEF_SLOTS = arrayOf(
+        intArrayOf(57, 60, 64, 67, 71), intArrayOf(53, 57, 60, 64), intArrayOf(48, 55, 60, 64), intArrayOf(55, 59, 62, 64),
+        intArrayOf(50, 53, 57, 60, 67), intArrayOf(52, 55, 59, 62), intArrayOf(53, 57, 60, 64, 67), intArrayOf(55, 60, 62, 67))
+    val CL_SLOT0: Int = defs.size.also {
+        for (s in 0 until 8) for (k in 0 until CL_N) d("S${s + 1}N${k + 1}", -1f, 127f, (DEF_SLOTS[s].getOrNull(k) ?: -1).toFloat(), INT)
+    }
+    fun slot(s: Int, k: Int): Int = CL_SLOT0 + s * CL_N + k
+
     val COUNT = defs.size
+    val CHIP_WAVES = arrayOf("PULSE", "TRI", "SAW", "NOISE", "TABLE")
 
     val F_TYPES = arrayOf("LP 12", "LP 24", "BAND", "HIGH")
     val LFO_SHAPES = arrayOf("SINE", "TRI", "SAW", "SQUARE", "S&H")
@@ -135,6 +172,11 @@ object P {
             i == ARP_MODE -> ARP_MODES[v.toInt().coerceIn(0, 3)]
             i == ARP_RATE -> ARP_RATES[v.toInt().coerceIn(0, 3)]
             i == CHORD -> CHORDS[v.toInt().coerceIn(0, CHORDS.size - 1)]
+            i == CHIP_A || i == CHIP_B -> CHIP_WAVES[v.toInt().coerceIn(0, 4)]
+            i == ENGINE -> if (v > 0.5f) "HI-SCORE" else "NOVA"
+            i == S_A || i == S_B -> HiScore.sampleName(v.toInt())
+            i == ARP_SWING -> "${(v * 200).toInt()}%"
+            i == CRUSH -> if (v < 0.01f) "OFF" else "${(16 - v * 12).toInt()} BIT"
             d.kind == BOOL -> if (v > 0.5f) "ON" else "OFF"
             d.kind == TIME -> { val s = seconds(v); if (s < 1f) "${(s * 1000).toInt()} ms" else String.format("%.2f s", s) }
             d.kind == FREQ -> { val h = hz(v); if (h >= 1000f) String.format("%.1fk", h / 1000f) else "${h.toInt()} Hz" }
@@ -340,6 +382,14 @@ private class SVoice(uni: Int) {
     val fr = Zdf()
     val fl2 = Zdf()
     val fr2 = Zdf()
+    // HI-SCORE state
+    val sPos = DoubleArray(2)
+    val lfsr = intArrayOf(1, 1)
+    val nph = DoubleArray(2)
+    var crushL = 0f
+    var crushR = 0f
+    var crushN = 0
+    var t = 0L
 }
 
 /** One playing NOVA instrument (one per synth pad). Only touched on the audio thread. */
@@ -358,6 +408,7 @@ class SynthInst(private val sr: Int) {
     private var arpPos = 0.0
     private var arpIdx = 0
     private var arpDir = 1
+    private var arpCount = 0
     private var arpVel = 0.8f
     /** Arp latch: held notes keep going after release. Turning it off drops them (on the audio thread). */
     @Volatile var latch = false
@@ -379,6 +430,7 @@ class SynthInst(private val sr: Int) {
     private val heldLeft = IntArray(128) { -1 }
 
     private fun chordOf(p: Patch, note: Int): IntArray {
+        if (p[P.CL] > 0.5f) return HiScore.lockChord(p, note)
         val c = P.CHORD_NOTES[p[P.CHORD].toInt().coerceIn(0, P.CHORD_NOTES.size - 1)]
         return IntArray(c.size) { note + c[it] }
     }
@@ -394,7 +446,10 @@ class SynthInst(private val sr: Int) {
             if (held.size == chordOf(p, note).size) { arpPos = 1.0; arpIdx = -1 } // start right away
             return
         }
-        for (n in chordOf(p, note)) start(p, n, vel, delay, lenSamples)
+        val ns = chordOf(p, note)
+        // chord-lock chords can be 5-6 notes: keep them about as loud as one note
+        val v = if (p[P.CL] > 0.5f && ns.size > 1) vel * (1.25f / sqrt(ns.size.toFloat())).coerceAtMost(1f) else vel
+        for (n in ns) start(p, n, v, delay, lenSamples)
     }
 
     fun noteOff(p: Patch, note: Int) {
@@ -444,6 +499,13 @@ class SynthInst(private val sr: Int) {
             voice.amp.level = 0f
             voice.mod.level = 0f
         }
+        voice.t = 0L
+        voice.crushN = 0
+        for (k in 0..1) {
+            val ref = p[if (k == 0) P.S_A else P.S_B].toInt()
+            val len = HiScore.sample(ref)?.data?.size ?: 0
+            voice.sPos[k] = len * p[if (k == 0) P.S_A_START else P.S_B_START].toDouble()
+        }
         voice.amp.gate(true)
         voice.mod.gate(true)
         voice.active = true
@@ -489,13 +551,28 @@ class SynthInst(private val sr: Int) {
         val res = p[P.RES]
         val drive = 1f + p[P.DRIVE] * 6f
         var count = 0
+        // HI-SCORE
+        val chip = p[P.ENGINE] > 0.5f
+        val wA = p[P.CHIP_A].toInt(); val wB = p[P.CHIP_B].toInt()
+        val shA = p[P.SHAPE_A]; val shB = p[P.SHAPE_B]
+        val smpA = if (p[P.S_A_LVL] > 0.001f) HiScore.sample(p[P.S_A].toInt()) else null
+        val smpB = if (p[P.S_B_LVL] > 0.001f) HiScore.sample(p[P.S_B].toInt()) else null
+        val crush = p[P.CRUSH]
+        val crushHold = 1 + (crush * 7f).toInt()
+        val crushLv = 2f.pow(16f - crush * 12f)
+        val vibAmt = p[P.VIB] * 0.7f
+        val vibHz = 3f + 5f * p[P.VIB_RATE]
 
         for (v in voices) {
             if (!v.active) continue
             count++
             // control values for this block
-            val semisA = p[P.A_OCT] * 12 + p[P.A_SEMI] + p[P.A_FINE] / 100f + lPitch * 12f
-            val semisB = p[P.B_OCT] * 12 + p[P.B_SEMI] + p[P.B_FINE] / 100f + lPitch * 12f
+            // chip-style vibrato: fades in after the note starts
+            val vt = v.t / sr.toFloat()
+            val vib = if (vibAmt > 0.001f) vibAmt * ((vt - 0.15f) / 0.3f).coerceIn(0f, 1f) * sin(2 * PI * vibHz * vt).toFloat() else 0f
+            v.t += n
+            val semisA = p[P.A_OCT] * 12 + p[P.A_SEMI] + p[P.A_FINE] / 100f + lPitch * 12f + vib
+            val semisB = p[P.B_OCT] * 12 + p[P.B_SEMI] + p[P.B_FINE] / 100f + lPitch * 12f + vib
             val modLvl = v.mod.level
             val pitchMod = modLvl * p[P.M_PITCH]
             v.freq += (v.target - v.freq) * (1f - (1f - glideCoef).pow(n))
@@ -521,6 +598,9 @@ class SynthInst(private val sr: Int) {
             val subMul = if (p[P.SUB_OCT] < -1.5f) 0.25 else 0.5
             val noise = p[P.NOISE]
             val panBase = (p[P.PAN] + lPan).coerceIn(-1f, 1f)
+            val rateA = if (smpA != null) smpA.sr.toDouble() / sr * 2.0.pow((v.note - 60 + p[P.S_A_PITCH]) / 12.0) else 0.0
+            val rateB = if (smpB != null) smpB.sr.toDouble() / sr * 2.0.pow((v.note - 60 + p[P.S_B_PITCH]) / 12.0) else 0.0
+            val revA = p[P.S_A_REV] > 0.5f; val revB = p[P.S_B_REV] > 0.5f
 
             var start = 0
             if (v.startDelay > 0) { start = min(v.startDelay, n); v.startDelay -= start }
@@ -531,13 +611,31 @@ class SynthInst(private val sr: Int) {
                 if (v.amp.stage == 0) { v.active = false; break }
                 var sl = 0f
                 var sr2 = 0f
-                if (tA != null) {
-                    osc(0, tA, uA, v.ph[0])
+                if (chip) {
+                    chipOsc(0, wA, shA, uA, v)
                     sl += oL * p[P.A_LVL]; sr2 += oR * p[P.A_LVL]
+                    if (bOn) {
+                        chipOsc(1, wB, shB, uB, v)
+                        sl += oL * p[P.B_LVL]; sr2 += oR * p[P.B_LVL]
+                    }
+                } else {
+                    if (tA != null) {
+                        osc(0, tA, uA, v.ph[0])
+                        sl += oL * p[P.A_LVL]; sr2 += oR * p[P.A_LVL]
+                    }
+                    if (tB != null) {
+                        osc(1, tB, uB, v.ph[1])
+                        sl += oL * p[P.B_LVL]; sr2 += oR * p[P.B_LVL]
+                    }
                 }
-                if (tB != null) {
-                    osc(1, tB, uB, v.ph[1])
-                    sl += oL * p[P.B_LVL]; sr2 += oR * p[P.B_LVL]
+                if (smpA != null) { val s = layer(smpA.data, v, 0, rateA, revA) * p[P.S_A_LVL]; sl += s; sr2 += s }
+                if (smpB != null) { val s = layer(smpB.data, v, 1, rateB, revB) * p[P.S_B_LVL]; sl += s; sr2 += s }
+                if (crush > 0.01f) {
+                    if (v.crushN++ % crushHold == 0) {
+                        v.crushL = Math.round(sl * crushLv) / crushLv
+                        v.crushR = Math.round(sr2 * crushLv) / crushLv
+                    }
+                    sl = v.crushL; sr2 = v.crushR
                 }
                 if (subLvl > 0.001f) {
                     v.subPh += v.freq * subMul / sr
@@ -603,6 +701,79 @@ class SynthInst(private val sr: Int) {
         oFf[o] = fp - oF0[o]
     }
 
+    /** One sample of a sample layer, pitched to the note (one-shot). */
+    private fun layer(d: FloatArray, v: SVoice, k: Int, rate: Double, rev: Boolean): Float {
+        val pos = v.sPos[k]
+        val len = d.size
+        if (pos >= len - 1) return 0f
+        v.sPos[k] = pos + rate
+        val i = pos.toInt()
+        val fr = (pos - i).toFloat()
+        return if (rev) { val j = len - 1 - i; d[j] + (d[max(0, j - 1)] - d[j]) * fr }
+               else d[i] + (d[i + 1] - d[i]) * fr
+    }
+
+    private fun blep(t: Double, dt: Double): Double = when {
+        t < dt -> { val x = t / dt; x + x - x * x - 1.0 }
+        t > 1.0 - dt -> { val x = (t - 1.0) / dt; x * x + x + x + 1.0 }
+        else -> 0.0
+    }
+
+    /**
+     * HI-SCORE chip oscillator: band-limited pulse (duty 12.5..50%), 4-bit triangle, saw (with 4-bit
+     * grit), LFSR noise (long or short "metal" mode) and 32-step 4-bit wavetables that morph.
+     */
+    private fun chipOsc(o: Int, wave: Int, shape: Float, uni: Int, v: SVoice) {
+        val ph = v.ph[o]
+        val incs = inc[o]
+        if (wave == 3) {
+            // noise: one LFSR per voice, clocked by the note
+            v.nph[o] += incs[0] * 24.0
+            while (v.nph[o] >= 1.0) {
+                v.nph[o] -= 1.0
+                val r = v.lfsr[o]
+                val fb = (r xor (r shr (if (shape > 0.5f) 6 else 1))) and 1
+                v.lfsr[o] = (r shr 1) or (fb shl 14)
+            }
+            val s = if (v.lfsr[o] and 1 == 1) 0.7f else -0.7f
+            oL = s; oR = s
+            return
+        }
+        var l = 0f
+        var r = 0f
+        val norm = if (uni == 1) 1f else 1f / sqrt(uni.toFloat())
+        val duty = 0.125 + shape * 0.375
+        for (u in 0 until uni) {
+            val dt = incs[u]
+            var x = ph[u] + dt
+            if (x >= 1.0) x -= 1.0
+            ph[u] = x
+            val s: Float = when (wave) {
+                0 -> {
+                    var y = (if (x < duty) 1.0 else -1.0) + blep(x, dt)
+                    var x2 = x - duty; if (x2 < 0) x2 += 1.0
+                    y -= blep(x2, dt)
+                    (y - (2 * duty - 1)).toFloat() * 0.8f
+                }
+                1 -> {
+                    val tri = 4.0 * abs(x - 0.5) - 1.0
+                    val q = Math.round((tri + 1.0) * 7.5) / 7.5 - 1.0
+                    (q + (tri - q) * shape).toFloat() * 0.9f
+                }
+                2 -> {
+                    val saw = 2.0 * x - 1.0 - blep(x, dt)
+                    val q = Math.round((2.0 * x - 1.0) * 7.5) / 7.5
+                    (saw + (q - saw) * shape * 0.6).toFloat() * 0.8f
+                }
+                else -> HiScore.table(shape, x)
+            }
+            val sn = s * norm
+            if (uni == 1) { l += sn; r += sn } else { l += sn * uniPanL[u]; r += sn * uniPanR[u] }
+        }
+        oL = l
+        oR = r
+    }
+
     private fun osc(o: Int, t: Array<Array<FloatArray>>, uni: Int, ph: DoubleArray) {
         val a = t[oF0[o]][oMip[o]]
         val b = t[oF0[o] + 1][oMip[o]]
@@ -641,9 +812,11 @@ class SynthInst(private val sr: Int) {
         if (held.isEmpty()) return
         val stepBeats = P.ARP_STEPS[p[P.ARP_RATE].toInt().coerceIn(0, 3)]
         val stepLen = stepBeats * spb
-        arpPos += n / stepLen
+        val sw = p[P.ARP_SWING]
+        arpPos += n / (stepLen * (if (arpCount % 2 == 0) 1.0 + sw else 1.0 - sw))
         if (arpPos < 1.0) return
         arpPos -= Math.floor(arpPos)
+        arpCount++
         val octs = p[P.ARP_OCT].toInt().coerceIn(1, 3)
         val seq = ArrayList<Int>()
         for (o in 0 until octs) for (h in held) seq.add(h + 12 * o)
@@ -661,7 +834,9 @@ class SynthInst(private val sr: Int) {
             else -> rnd.nextInt(seq.size)
         }
         val note = seq[arpIdx.coerceIn(0, seq.size - 1)]
-        start(p, note, arpVel, 0, (stepLen * p[P.ARP_GATE]).toInt().coerceAtLeast(64))
+        // WATERFALL: each note rings on for RING steps, so they cascade over each other
+        val gate = if (p[P.WF] > 0.5f) stepLen * p[P.WF_RING] else stepLen * p[P.ARP_GATE]
+        start(p, note, arpVel * (if (p[P.WF] > 0.5f) 0.8f + 0.2f * ((arpIdx + 1) % 2) else 1f), 0, gate.toInt().coerceAtLeast(64))
     }
 
     private fun fx(p: Patch, n: Int, spb: Double) {

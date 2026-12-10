@@ -73,7 +73,7 @@ object Net {
  * videos). Needs a personal access token from discogs.com/settings/developers.
  */
 object Discogs {
-    const val UA = "THOR404/0.8.6 +https://github.com/liltbsp/thor404"
+    const val UA = "THOR404/0.8.7 +https://github.com/liltbsp/thor404"
     @Volatile var token = ""
 
     class Record(

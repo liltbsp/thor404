@@ -20,9 +20,10 @@ class MenuUI : ModeUI() {
         "SETTINGS" to "themes, mic, buttons",
         "NOVA SYNTH" to "wavetable synth",
         "NEW PROJECT" to "start a clean session",
-        "DIG" to "crate digging"
+        "DIG" to "crate digging",
+        "HI-SCORE" to "game lead synth"
     )
-    private val hints = arrayOf("SHIFT+A", "SHIFT+Y", "SHIFT+X", "", "SHIFT+B", "", "", "SHIFT+SEL", "SHIFT+X ×3", "SHIFT+X ×2", "", "", "", "", "")
+    private val hints = arrayOf("SHIFT+A", "SHIFT+Y", "SHIFT+X", "", "SHIFT+B", "", "", "SHIFT+SEL", "SHIFT+X ×3", "SHIFT+X ×2", "", "", "", "", "", "")
     private var sel = 0
 
     override fun onEnter() {}
@@ -47,6 +48,7 @@ class MenuUI : ModeUI() {
                 Project.askNew()
             }
             14 -> Modes.go(ModeId.DIG)
+            15 -> Modes.go(ModeId.HISCORE)
         }
     }
 
@@ -58,7 +60,7 @@ class MenuUI : ModeUI() {
             val l = 14f + (i % 4) * (w + 12f)
             val t = 44f + (i / 4) * (h + 10f)
             val on = i == sel
-            val current = (i < 7 && i == Thor.mode) || (i == 9 && Thor.mode == ModeId.SONG) || (i == 8 && Thor.mode == ModeId.PLAYLIST) || (i == 12 && Thor.mode == ModeId.SYNTH) || (i == 14 && Thor.mode == ModeId.DIG)
+            val current = (i < 7 && i == Thor.mode) || (i == 9 && Thor.mode == ModeId.SONG) || (i == 8 && Thor.mode == ModeId.PLAYLIST) || (i == 12 && Thor.mode == ModeId.SYNTH) || (i == 14 && Thor.mode == ModeId.DIG) || (i == 15 && Thor.mode == ModeId.HISCORE)
             g.box(l, t, l + w, t + h, if (on) Pal.OR else Pal.PANEL, 10f)
             g.outline(l, t, l + w, t + h, if (current) Pal.OR2 else Pal.LINE, if (current) 2f else 1f, 10f)
             g.pixel(it.first, l + 16f, t + 48f, 40f, if (on) Pal.BG else Pal.OR)
@@ -68,12 +70,12 @@ class MenuUI : ModeUI() {
     }
 
     override fun drawBottom(g: Gfx, now: Long) {
-        val w = (512f - 2f * 8f) / 3f
-        val h = (548f - 14f - 4f * 8f) / 5f
+        val w = (512f - 3f * 8f) / 4f
+        val h = (548f - 14f - 3f * 8f) / 4f
         for ((i, it) in items.withIndex()) {
-            val l = 14f + (i % 3) * (w + 8f)
-            val t = 14f + (i / 3) * (h + 8f)
-            g.button(l, t, l + w, t + h, it.first, i == sel, Pal.OR, 13f)
+            val l = 14f + (i % 4) * (w + 8f)
+            val t = 14f + (i / 4) * (h + 8f)
+            g.button(l, t, l + w, t + h, it.first, i == sel, Pal.OR, 12f)
         }
         Common.footer(g, arrayOf("CLOSE"), { true })
     }
@@ -84,12 +86,12 @@ class MenuUI : ModeUI() {
             Thor.menuOpen = false
             return
         }
-        val w = (512f - 2f * 8f) / 3f
-        val h = (548f - 14f - 4f * 8f) / 5f
+        val w = (512f - 3f * 8f) / 4f
+        val h = (548f - 14f - 3f * 8f) / 4f
         val col = ((x - 14f) / (w + 8f)).toInt()
         val row = ((y - 14f) / (h + 8f)).toInt()
-        if (col in 0..2 && row in 0..4) {
-            sel = row * 3 + col
+        if (col in 0..3 && row in 0..3 && row * 4 + col < items.size) {
+            sel = row * 4 + col
             choose(sel)
         }
     }

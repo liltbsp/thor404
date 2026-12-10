@@ -46,6 +46,8 @@ class MainActivity : Activity() {
             Theme.load(this)
             Backdrop.load(applicationContext)
             Dig.load()
+            // HI-SCORE starter pack: built once in the background so HI-SCORE pads never wait for it
+            Thread { try { HiScore.buildAll() } catch (e: Throwable) { } }.start()
             FxCfg.syncAll()
             SampleFactory.loadDefaultBank(Thor.sr)
             Thor.ready = true

@@ -9,13 +9,15 @@ object Theme {
     @Volatile var current = 0
 
     /** Visual style (shapes, materials, type). Colour themes work inside every style. */
-    val STYLES = arrayOf("MINIMAL", "CHROME Y2K", "FLAT Y2K", "LIQUID GLASS")
+    val STYLES = arrayOf("MINIMAL", "CHROME Y2K", "FLAT Y2K", "LIQUID GLASS", "ORBIT")
     const val MINIMAL = 0
     const val CHROME_Y2K = 1
     const val FLAT_Y2K = 2
     const val LIQUID_GLASS = 3
+    /** Flat Y2K, circle-based: pills, rings, round stickers. */
+    const val ORBIT = 4
     /** Which styles are built so far (the rest show as coming soon). */
-    val STYLE_READY = booleanArrayOf(true, true, true, true)
+    val STYLE_READY = booleanArrayOf(true, true, true, true, true)
     @Volatile var style = 0
     /** Bottom screen fills its display (stretch) or keeps its shape. */
     @Volatile var stretchBottom = true
@@ -67,7 +69,7 @@ object Theme {
     )
 
     /** Colours for theme [i] in the current style (Flat Y2K uses its light palettes). */
-    fun palette(i: Int): IntArray = if (style == FLAT_Y2K) FLAT[i.coerceIn(0, FLAT.size - 1)].map { it.toInt() }.toIntArray() else colors(i)
+    fun palette(i: Int): IntArray = if (style == FLAT_Y2K || style == ORBIT) FLAT[i.coerceIn(0, FLAT.size - 1)].map { it.toInt() }.toIntArray() else colors(i)
 
     fun colors(i: Int): IntArray = PRESETS[i.coerceIn(0, PRESETS.size - 1)].map { it.toInt() }.toIntArray()
 

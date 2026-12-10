@@ -44,7 +44,7 @@ object Dig {
 
     class Loaded(
         val meta: Meta, val file: File, val grid: DigAnalysis.Grid, val keyRoot: Int, val minor: Boolean,
-        val stems: Array<FloatArray?>, val peaks: FloatArray, val seconds: Float, val chops: List<DigAnalysis.Chop>,
+        val stems: Array<FloatArray?>, val peaks: FloatArray, val seconds: Float, @Volatile var chops: List<DigAnalysis.Chop>,
         val hasVox: Boolean
     ) {
         @Volatile var pads: Array<FloatArray?> = arrayOfNulls(7)
@@ -339,6 +339,44 @@ object Dig {
     }
 
     /** Stems, pitch, key lock or the project tempo changed: rebuild the 7 pads. */
+    /**
+     * REROLL: a new chop for pad [i] from the same record: same length and kind, on the beat grid,
+     * somewhere loud enough and not overlapping the other pads' chops.
+     */
+    fun reroll(i: Int): Boolean {
+        val l = current ?: return false
+        if (busy || i !in l.chops.indices) return false
+        val old = l.chops[i]
+        val sr = l.grid.sr
+        val total = (l.seconds * sr).toLong()
+        val unit = if (old.bars < 1.0) l.grid.beat else l.grid.bar
+        val len = old.bars * l.grid.bar
+        val first = l.grid.firstBeat.toDouble()
+        val maxPk = (l.peaks.maxOrNull() ?: 1f).coerceAtLeast(1e-4f)
+        fun energy(s: Double, e: Double): Float {
+            val a = ((s / total) * l.peaks.size).toInt().coerceIn(0, l.peaks.size - 1)
+            val b = ((e / total) * l.peaks.size).toInt().coerceIn(a + 1, l.peaks.size)
+            var m = 0f
+            for (k in a until b) m += l.peaks[k]
+            return m / (b - a) / maxPk
+        }
+        val cands = ArrayList<Int>()
+        var s = first
+        while (s + len < total) {
+            val e = s + len
+            val overlaps = l.chops.withIndex().any { (k, c) -> k != i && s < c.start + c.bars * l.grid.bar && e > c.start }
+            if (!overlaps && abs(s - old.start) > unit * 0.5 && energy(s, e) > 0.35f) cands.add(s.toInt())
+            s += unit
+        }
+        if (cands.isEmpty()) { Thor.toast("NO OTHER SPOT ON THIS RECORD"); return false }
+        val pick = cands[java.util.Random(System.nanoTime()).nextInt(cands.size)]
+        val rev = old.kind == DigAnalysis.Chop.WILD && java.util.Random(System.nanoTime() xor 77).nextInt(3) == 0
+        l.chops = l.chops.toMutableList().also { it[i] = DigAnalysis.Chop(pick, old.bars, old.kind, rev) }
+        rerender()
+        Thor.toast("PAD ${i + 1}: NEW ${old.label} AT ${pick / sr / 60}:${((pick / sr) % 60).toString().padStart(2, '0')}")
+        return true
+    }
+
     fun rerender() {
         val l = current ?: return
         if (busy) return

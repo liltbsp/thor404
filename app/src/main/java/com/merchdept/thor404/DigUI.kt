@@ -15,7 +15,10 @@ import kotlin.math.min
  */
 class DigUI : ModeUI() {
     private var sel = 0
-    private var gate = true
+    /** Pad play mode: 0 ONE-SHOT, 1 GATE (plays while held), 2 CUT (a new pad stops the others). */
+    private var padMode = 1
+    private val gate: Boolean get() = padMode == 1
+    private val MODE_NAMES = arrayOf("ONE-SHOT", "GATE", "CUT")
     private var keepBank = 3
     var showCrate = false
     var setupOpen = false
@@ -398,11 +401,11 @@ class DigUI : ModeUI() {
             } else g.label("—", left + PW / 2f, t + 92f, 14f, Pal.DIM, Paint.Align.CENTER)
         }
         // play row
-        val labels = arrayOf("GATE", "KEY LOCK", "PITCH -", "PITCH +", "½× / 2×")
-        val bw = (512f - 4 * 6f) / 5f
-        for (k in 0 until 5) {
-            val on = (k == 0 && gate) || (k == 1 && Dig.keyLock)
-            g.button(14f + k * (bw + 6f), 356f, 14f + k * (bw + 6f) + bw, 396f, labels[k], on, Pal.OR, 11f)
+        val labels = arrayOf(MODE_NAMES[padMode], "KEY LOCK", "PITCH -", "PITCH +", "½× / 2×", "REROLL ${sel + 1}")
+        val bw = (512f - 5 * 6f) / 6f
+        for (k in 0 until 6) {
+            val on = (k == 0 && padMode != 0) || (k == 1 && Dig.keyLock)
+            g.button(14f + k * (bw + 6f), 356f, 14f + k * (bw + 6f) + bw, 396f, labels[k], on, if (k == 0 && padMode == 2) Pal.RED else Pal.OR, 10f)
         }
         if (Dig.semis != 0) g.label("PITCH ${if (Dig.semis > 0) "+" else ""}${Dig.semis}", 526f, 350f, 9.5f, Pal.OR, Paint.Align.RIGHT, true)
         // keep
@@ -475,6 +478,7 @@ class DigUI : ModeUI() {
     private fun playPad(i: Int, loop: Boolean) {
         val d = Dig.current?.pads?.getOrNull(i) ?: return
         sel = i
+        if (padMode == 2) Thor.engine.digStopAll()   // CUT: the new pad cuts the others off
         Thor.engine.digPlay(i, d, loop)
     }
 
@@ -497,9 +501,10 @@ class DigUI : ModeUI() {
             return
         }
         if (y in 356f..396f) {
-            val bw = (512f - 4 * 6f) / 5f
+            val bw = (512f - 5 * 6f) / 6f
             when (((x - 14f) / (bw + 6f)).toInt()) {
-                0 -> { gate = !gate; if (gate) Thor.engine.digStopAll() }
+                0 -> { padMode = (padMode + 1) % 3; Thor.engine.digStopAll(); Thor.toast("PADS: ${MODE_NAMES[padMode]}") }
+                5 -> Dig.reroll(sel)
                 1 -> { Dig.keyLock = !Dig.keyLock; Dig.rerender() }
                 2 -> { Dig.semis = (Dig.semis - 1).coerceAtLeast(-12); Dig.rerender() }
                 3 -> { Dig.semis = (Dig.semis + 1).coerceAtMost(12); Dig.rerender() }
@@ -562,7 +567,7 @@ class DigUI : ModeUI() {
             KeyEvent.KEYCODE_DPAD_UP -> if (down) { Dig.semis = (Dig.semis + 1).coerceAtMost(12); Dig.rerender() }
             KeyEvent.KEYCODE_DPAD_DOWN -> if (down) { Dig.semis = (Dig.semis - 1).coerceAtLeast(-12); Dig.rerender() }
             KeyEvent.KEYCODE_BUTTON_A -> if (down) playPad(sel, true) else if (gate) Thor.engine.digStop(sel)
-            KeyEvent.KEYCODE_BUTTON_X -> if (down) { showCrate = false; Dig.next() }
+            KeyEvent.KEYCODE_BUTTON_X -> if (down) { if (shift) Dig.reroll(sel) else { showCrate = false; Dig.next() } }
             KeyEvent.KEYCODE_BUTTON_Y -> if (down) Dig.keep(keepBank)
             KeyEvent.KEYCODE_BUTTON_R1 -> if (down) showCrate = !showCrate
             else -> return false

@@ -2,6 +2,26 @@
 
 An SP-404-style sampler for the AYN Thor. Pads go on the bottom touchscreen, the editor goes on the top screen, and every stick, trigger and button does something.
 
+## New in v0.8.7
+
+**HI-SCORE: a video-game lead synth + sampler.** It's a new page (MENU > HI-SCORE, or the page drawer). MAKE SYNTH puts the sound on the cursor pad, and from there it plays from pads, the piano roll and the sequencer, and saves with the project.
+
+- **Oscillators:** two chip oscillators. Each can be PULSE (12.5–50% duty), 4-bit TRI, SAW (with 4-bit grit), LFSR NOISE (white or metallic) or a 32-step morphing TABLE. Each has octave, fine tune, level and unison.
+- **Sample slots:** two one-shot layers, A and B, that play pitched with the keys. Tap a slot's name to pick from the 50-sound starter pack or any pad that holds audio. Each slot has PITCH, START, MIX and REVERSE.
+- **Starter pack:** 50 sounds made on the Thor in six groups: bells, chip blips, vox, plucks, stabs and FX. They're also saved as WAVs in `Packs/HI-SCORE STARTER PACK`, so any pad can load them.
+- **CRAFT:** six macro knobs: GLIDE, VIBRATO (chip-style, fades in), SPARKLE, CRUSH (bit and rate crush), SPACE and DRIVE.
+- **CHORD LOCK:** each white key from C4 plays one of 8 chord slots. Edit a slot on the CHORDS tab by tapping keys, or use −1 / +1 / INVERT / +OCT. Six quick progressions (SAD BOY, PLUGG, JRPG TOWN, BOSS, DREAM, VICTORY) set all 8 slots at once.
+- **WATERFALL arp:** arp notes keep ringing for RING steps, so they pile up into a wash. SWING and LATCH are on the ARP tab.
+- **41 presets** in 8 groups: LEAD, PLUGG, ARP, BELL, PAD, BASS, CHIP and FX. Tap the preset name to choose one from a scroll wheel, or use X / Y to step through.
+
+**ORBIT style.** SETTINGS > STYLE now has ORBIT, the circle-based take on Flat Y2K: pill buttons, round panels, orbit rings in the background and round stickers (planets, targets, eclipses). It works with all seven colour themes.
+
+**DIG:**
+- **REROLL** finds a new chop for the selected pad from the same record. It keeps the same length and kind, stays on the beat, and won't overlap the other pads. SHIFT+X does the same.
+- **Pad modes:** the first button on the play row now cycles ONE-SHOT, GATE and CUT. In CUT mode, hitting a pad stops whatever the other pads are playing.
+
+**Sequencer:** empty steps are tinted every other beat (each group of 4 steps), with a lighter tint every other bar, so beats and bars stand out on both screens.
+
 ## New in v0.8.6
 
 **DIG gets its audio again.** YouTube started refusing DIG's own audio fetcher ("YOUTUBE WOULDN'T GIVE THE AUDIO"), so DIG now tries several places for each record, in this order:

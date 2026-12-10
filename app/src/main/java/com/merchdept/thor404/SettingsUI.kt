@@ -75,12 +75,12 @@ class SettingsUI : ModeUI() {
         // style switch (Minimal is the current look; Y2K and glass styles are on the way)
         g.label("STYLE", 248f, 54f, 10f, Pal.TEXT2, bold = true)
         for (k in Theme.STYLES.indices) {
-            val l = 292f + k * 87f
+            val l = 292f + k * 70f
             val on = k == Theme.style
             val ready = Theme.STYLE_READY[k]
-            g.box(l, 40f, l + 83f, 60f, if (on) Pal.OR else Pal.BAR, 8f)
-            if (!on) g.outline(l, 40f, l + 83f, 60f, if (ready) Pal.BORDER else Pal.LINE, 1f, 8f)
-            g.label(Theme.STYLES[k], l + 41.5f, 54f, 8.5f, if (on) Pal.BG else if (ready) Pal.TEXT else Pal.DIM, Paint.Align.CENTER, true)
+            g.box(l, 40f, l + 66f, 60f, if (on) Pal.OR else Pal.BAR, 8f)
+            if (!on) g.outline(l, 40f, l + 66f, 60f, if (ready) Pal.BORDER else Pal.LINE, 1f, 8f)
+            g.label(Theme.STYLES[k], l + 33f, 54f, 7.5f, if (on) Pal.BG else if (ready) Pal.TEXT else Pal.DIM, Paint.Align.CENTER, true)
         }
         for (i in 0 until T) {
             val l = 14f + (i % 3) * 212f
@@ -102,7 +102,7 @@ class SettingsUI : ModeUI() {
             g.box(676f, 422f, 924f, 428f, Pal.LINE, 3f)
             g.box(676f, 422f, 676f + 248f * Thor.engine.inputLevel.coerceIn(0f, 1f), 428f, Pal.OR2, 3f)
         }
-        g.label("THOR-404 v0.8.6 · ${Thor.sr / 1000} kHz", 668f, 448f, 10f, Pal.DIM)
+        g.label("THOR-404 v0.8.7 · ${Thor.sr / 1000} kHz", 668f, 448f, 10f, Pal.DIM)
         g.label("files: Android/data/com.merchdept.thor404", 668f, 466f, 9.5f, Pal.DIM)
         g.label("last input: " + g.fit(Thor.lastInput, 20), 668f, 480f, 9.5f, Pal.DIM)
         g.label("D-PAD pick · A choose · ◀▶ change value", 668f, 494f, 9.5f, Pal.DIM)
@@ -123,7 +123,7 @@ class SettingsUI : ModeUI() {
     override fun touchTop(x: Float, y: Float, action: Int, id: Int) {
         if (action != VirtualView.DOWN) return
         if (y in 38f..62f && x in 292f..640f) {
-            val k = ((x - 292f) / 87f).toInt().coerceIn(0, Theme.STYLES.size - 1)
+            val k = ((x - 292f) / 70f).toInt().coerceIn(0, Theme.STYLES.size - 1)
             Theme.chooseStyle(Storage.appContext, k)
             return
         }
