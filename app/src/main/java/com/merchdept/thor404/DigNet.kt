@@ -37,6 +37,35 @@ object Net {
     }
 
     fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
+
+    /** Plain GET into a file (redirects followed), up to [maxBytes]. */
+    fun download(url: String, to: File, maxBytes: Long, progress: (Float) -> Unit) {
+        to.parentFile?.mkdirs()
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 15000
+            c.readTimeout = 30000
+            c.instanceFollowRedirects = true
+            c.setRequestProperty("User-Agent", Discogs.UA)
+            if (c.responseCode !in 200..299) throw HttpError(c.responseCode, "HTTP ${c.responseCode}")
+            val total = c.contentLengthLong.takeIf { it > 0 } ?: maxBytes
+            val buf = ByteArray(64 shl 10)
+            var got = 0L
+            c.inputStream.use { inp ->
+                to.outputStream().use { out ->
+                    while (got < maxBytes) {
+                        val n = inp.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        got += n
+                        progress((got.toFloat() / total).coerceIn(0f, 1f))
+                    }
+                }
+            }
+        } finally {
+            c.disconnect()
+        }
+    }
 }
 
 /**
@@ -44,12 +73,14 @@ object Net {
  * videos). Needs a personal access token from discogs.com/settings/developers.
  */
 object Discogs {
-    const val UA = "THOR404/0.8.5 +https://github.com/liltbsp/thor404"
+    const val UA = "THOR404/0.8.6 +https://github.com/liltbsp/thor404"
     @Volatile var token = ""
 
     class Record(
         val id: Long, val title: String, val artist: String, val year: Int, val country: String,
-        val styles: List<String>, val format: String, val have: Int, val videoId: String, val track: String
+        val styles: List<String>, val format: String, val have: Int, val videoId: String, val track: String,
+        /** The song title to look for on archive.org / iTunes / Deezer when YouTube won't play. */
+        val song: String
     )
 
     private fun get(path: String): JSONObject {
@@ -114,12 +145,31 @@ object Discogs {
                 }.ifEmpty { "UNKNOWN ARTIST" }
                 val styles = rel.optJSONArray("styles")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
                 val fmt = rel.optJSONArray("formats")?.optJSONObject(0)?.optString("name", "") ?: ""
+                val vTitle = pick.optString("title", "")
                 return Record(id, rel.optString("title", "UNTITLED"), artist, rel.optInt("year", year),
                     rel.optString("country", ""), styles, fmt,
-                    rel.optJSONObject("community")?.optInt("have", 0) ?: 0, vid, pick.optString("title", ""))
+                    rel.optJSONObject("community")?.optInt("have", 0) ?: 0, vid, vTitle,
+                    songFor(rel.optJSONArray("tracklist"), vTitle, artist))
             }
         }
         return null
+    }
+
+    /** The tracklist entry the video plays (its title appears in the video title), else the first track. */
+    private fun songFor(tracklist: JSONArray?, videoTitle: String, artist: String): String {
+        val titles = ArrayList<String>()
+        for (i in 0 until (tracklist?.length() ?: 0)) {
+            val t = tracklist!!.optJSONObject(i) ?: continue
+            if (t.optString("type_", "track") != "track") continue
+            val title = t.optString("title", "").trim()
+            if (title.isNotEmpty()) titles.add(title)
+        }
+        val v = Match.norm(videoTitle)
+        titles.filter { Match.norm(it).length >= 3 && v.contains(Match.norm(it)) }.maxByOrNull { it.length }?.let { return it }
+        titles.firstOrNull()?.let { return it }
+        // "Artist - Song (1971)" -> "Song"
+        return videoTitle.substringAfter(" - ", videoTitle).replace(Regex("\\(.*?\\)|\\[.*?]"), "").trim()
+            .ifEmpty { artist }
     }
 
     /** A track-length video (not a whole-album upload), picked at random. */
@@ -136,11 +186,12 @@ object Discogs {
 }
 
 /**
- * Audio for a YouTube video via the InnerTube player API (as mobile YouTube clients use it).
- * YouTube changes this often; if every client fails, this is the part to update.
+ * Audio for a YouTube video. [NewPipeYT] (NewPipe Extractor) is tried first; [stream] here is the
+ * older hand-made InnerTube fallback. [download] fetches either kind in 1 MB ranges.
  */
 object YouTubeAudio {
-    class Stream(val url: String, val mime: String, val bitrate: Int, val length: Long, val ua: String)
+    class Stream(val url: String, val mime: String, val bitrate: Int, val length: Long, val ua: String,
+                 val post: Boolean = false, val headers: Map<String, String> = emptyMap())
 
     private class Client(val name: String, val version: String, val id: Int, val ua: String, val extra: Map<String, Any>)
 
@@ -214,13 +265,23 @@ object YouTubeAudio {
         to.parentFile?.mkdirs()
         to.outputStream().use { out ->
             var pos = 0L
+            var req = 0
             while (pos < total) {
                 val end = minOf(pos + chunk, total) - 1
                 val sep = if (s.url.contains('?')) "&" else "?"
-                val c = URL("${s.url}${sep}range=$pos-$end").openConnection() as HttpURLConnection
+                val rn = if (s.post) "&rn=${req++}" else ""
+                val c = URL("${s.url}${sep}range=$pos-$end$rn").openConnection() as HttpURLConnection
                 c.connectTimeout = 15000
                 c.readTimeout = 20000
                 c.setRequestProperty("User-Agent", s.ua)
+                for ((k, v) in s.headers) c.setRequestProperty(k, v)
+                if (s.post) {
+                    // what the NewPipe app sends for videoplayback ranges
+                    c.requestMethod = "POST"
+                    c.doOutput = true
+                    c.setFixedLengthStreamingMode(2)
+                    c.outputStream.use { it.write(byteArrayOf(0x78, 0)) }
+                }
                 try {
                     if (c.responseCode !in 200..299) throw Net.HttpError(c.responseCode, "audio HTTP ${c.responseCode}")
                     val got = c.inputStream.use { it.copyTo(out) }

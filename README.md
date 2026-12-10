@@ -2,6 +2,22 @@
 
 An SP-404-style sampler for the AYN Thor. Pads go on the bottom touchscreen, the editor goes on the top screen, and every stick, trigger and button does something.
 
+## New in v0.8.6
+
+**DIG gets its audio again.** YouTube started refusing DIG's own audio fetcher ("YOUTUBE WOULDN'T GIVE THE AUDIO"), so DIG now tries several places for each record, in this order:
+
+1. **YouTube, through NewPipe Extractor.** This is the library the NewPipe app uses, and its team keeps it working as YouTube changes.
+2. **YouTube, through DIG's old fetcher**, in case it still works for a video.
+3. **archive.org**, for full tracks. It is best for older records.
+4. **A 30-second iTunes preview.**
+5. **A 30-second Deezer preview.**
+
+- The NOW panel shows where the audio came from, for example `VIA YOUTUBE` or `VIA ITUNES PREVIEW · 30 S`.
+- If nothing works for four records in a row, the error lists what each source said, for example `YT BOT CHECK · IA NONE · ITUNES NONE`. That makes the next fix quicker.
+- **License:** NewPipe Extractor is GPL-3.0, so THOR-404 is now GPL-3.0 too (it was MIT).
+- THOR-404 now needs Android 13 or newer, which is what the Thor runs.
+- **COUNTRY and STYLE are scroll wheels now.** Tap either one, then drag or fling the list and tap the middle row or **PICK**. Tapping another row rolls the wheel to it. On the controller, D-pad ▲▼ steps, L1 / R1 jump 5, A picks and B closes.
+
 ## New in v0.8.5
 
 **DIG: crate digging.** A new page (MENU > DIG, or the page drawer) pulls a random record from Discogs, splits it into stems on the Thor and chops it on the beat, ready to keep.

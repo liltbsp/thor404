@@ -19,6 +19,8 @@ class DigUI : ModeUI() {
     private var keepBank = 3
     var showCrate = false
     var setupOpen = false
+    /** The COUNTRY / STYLE scroll wheel. */
+    val wheel = WheelPicker()
     private var lastBpm = 0f
     private var bpmChangedAt = 0L
     private val held = HashMap<Int, Int>() // pointer id -> pad
@@ -32,6 +34,7 @@ class DigUI : ModeUI() {
     }
 
     override fun tick(now: Long, dt: Float) {
+        wheel.tick(dt)
         val bpm = Thor.engine.bpm
         if (bpm != lastBpm) { lastBpm = bpm; bpmChangedAt = now }
         val l = Dig.current
@@ -45,6 +48,7 @@ class DigUI : ModeUI() {
         val l = Dig.current
         val loading = Dig.busy && Dig.step >= 0
         if (loading || showCrate) {
+            if (wheel.open) wheel.close()
             if (loading) drawLoading(g, now) else drawCrateHeader(g)
             drawCrate(g)
             return
@@ -53,6 +57,7 @@ class DigUI : ModeUI() {
         drawFilters(g)
         drawWave(g, l)
         drawStems(g, l)
+        wheel.draw(g)
     }
 
     private fun panel(g: Gfx, l: Float, t: Float, r: Float, b: Float, title: String, right: String = "") {
@@ -87,7 +92,7 @@ class DigUI : ModeUI() {
                 "A real record lands chopped onto 7 pads, split into",
                 "vox, drums, bass and music, locked to your tempo.")
             for ((k, s) in lines.withIndex()) g.label(s, 206f, 130f + k * 20f, 10.5f, Pal.TEXT2)
-            if (Dig.error.isNotEmpty()) g.label(Dig.error, 206f, 206f, 11f, Pal.RED, bold = true)
+            if (Dig.error.isNotEmpty()) g.label(g.fit(Dig.error, 80), 206f, 206f, 11f, Pal.RED, bold = true)
             g.label("Samples aren't cleared: clearing them before release is up to you.", 206f, 236f, 9f, Pal.DIM)
             return
         }
@@ -110,7 +115,7 @@ class DigUI : ModeUI() {
             g.pixel(c.second, x + 10f, 202f, if (c.second.length < 9) 22f else 18f, Pal.TEXT)
             g.label(c.third, x + 10f, 220f, 8.5f, Pal.OR, bold = true)
         }
-        g.label(g.fit("DISCOGS #${m.id} · ${m.track}", 70), 206f, 244f, 8.5f, Pal.DIM)
+        g.label(g.fit("DISCOGS #${m.id}" + (if (m.via.isNotEmpty()) " · VIA ${m.via}" else "") + " · ${m.track}", 70), 206f, 244f, 8.5f, Pal.DIM)
     }
 
     private val FL = 652f
@@ -150,8 +155,10 @@ class DigUI : ModeUI() {
         g.label(label, 582f, t + 20f, 9.5f, Pal.TEXT2, bold = true)
         g.box(FL, t + 2f, FR, t + 30f, Pal.BG, 8f)
         g.outline(FL, t + 2f, FR, t + 30f, Pal.LINE, 1f, 8f)
-        g.label("<", FL + 14f, t + 21f, 12f, Pal.OR, Paint.Align.CENTER, true)
-        g.label(">", FR - 14f, t + 21f, 12f, Pal.OR, Paint.Align.CENTER, true)
+        // tap to open the scroll wheel: a little down chevron on the right
+        val cx = FR - 18f; val cy = t + 16f
+        g.line(cx - 6f, cy - 3f, cx, cy + 3f, Pal.OR, 2f)
+        g.line(cx, cy + 3f, cx + 6f, cy - 3f, Pal.OR, 2f)
         g.label(value, (FL + FR) / 2f, t + 21f, 12f, Pal.TEXT, Paint.Align.CENTER, true)
     }
 
@@ -272,6 +279,7 @@ class DigUI : ModeUI() {
     private var drag = -1 // 0 year from, 1 year to, 2 obscurity
 
     override fun touchTop(x: Float, y: Float, action: Int, id: Int) {
+        if (wheel.touch(x, y, action)) return
         if (action == VirtualView.MOVE && drag >= 0) { dragTo(x); return }
         if (action == VirtualView.UP) { if (drag >= 0) { drag = -1; Dig.save() }; return }
         if (action != VirtualView.DOWN) return
@@ -284,8 +292,14 @@ class DigUI : ModeUI() {
             return
         }
         // filters
-        if (x in FL..FR && y in 72f..104f) { cycle(0, if (x < (FL + FR) / 2) -1 else 1); return }
-        if (x in FL..FR && y in 112f..144f) { cycle(1, if (x < (FL + FR) / 2) -1 else 1); return }
+        if (x in FL..FR && y in 72f..104f) {
+            wheel.show("WHERE TO DIG · COUNTRY", Dig.COUNTRIES, Dig.country) { Dig.country = it; Dig.save() }
+            return
+        }
+        if (x in FL..FR && y in 112f..144f) {
+            wheel.show("WHERE TO DIG · STYLE", Dig.STYLES, Dig.style) { Dig.style = it; Dig.save() }
+            return
+        }
         if (x in (FL - 12f)..(FR + 12f) && y in 150f..200f) {
             val a0 = yearX(Dig.yearFrom); val a1 = yearX(Dig.yearTo)
             drag = if (abs(x - a0) <= abs(x - a1)) 0 else 1
@@ -324,12 +338,6 @@ class DigUI : ModeUI() {
             1 -> Dig.yearTo = xYear(x)
             2 -> Dig.obscurity = ((x - FL) / (FR - 70f - FL)).coerceIn(0f, 1f)
         }
-    }
-
-    private fun cycle(which: Int, d: Int) {
-        if (which == 0) Dig.country = (Dig.country + d + Dig.COUNTRIES.size) % Dig.COUNTRIES.size
-        else Dig.style = (Dig.style + d + Dig.STYLES.size) % Dig.STYLES.size
-        Dig.save()
     }
 
     private fun solo(k: Int) {
@@ -458,9 +466,9 @@ class DigUI : ModeUI() {
                 g.button(28f, 364f, 268f, 400f, "GET HQ MODEL", false, Pal.OR, 12f)
             }
         }
-        g.label("Records come from Discogs listings and the YouTube", 28f, 440f, 9.5f, Pal.DIM)
-        g.label("video linked on each one. Nothing is cleared: clearing", 28f, 456f, 9.5f, Pal.DIM)
-        g.label("a sample before you release is up to you.", 28f, 472f, 9.5f, Pal.DIM)
+        g.label("Records come from Discogs. Audio: the YouTube video on", 28f, 440f, 9.5f, Pal.DIM)
+        g.label("each one, else archive.org, else a 30 s iTunes / Deezer", 28f, 456f, 9.5f, Pal.DIM)
+        g.label("preview. Nothing is cleared: that's up to you.", 28f, 472f, 9.5f, Pal.DIM)
         Common.footer(g, arrayOf("DONE"), { true })
     }
 
@@ -543,6 +551,7 @@ class DigUI : ModeUI() {
     // ---------------------------------------------------------------- buttons
 
     override fun key(code: Int, down: Boolean, shift: Boolean): Boolean {
+        if (wheel.key(code, down)) return true
         if (setupOpen) {
             if (down && (code == KeyEvent.KEYCODE_BUTTON_B || code == KeyEvent.KEYCODE_BUTTON_A)) setupOpen = false
             return code != KeyEvent.KEYCODE_BUTTON_START

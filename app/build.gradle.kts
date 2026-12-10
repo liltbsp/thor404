@@ -9,10 +9,11 @@ android {
 
     defaultConfig {
         applicationId = "com.merchdept.thor404"
-        minSdk = 30
+        // 33 (Android 13, what the Thor runs): NewPipe Extractor needs it without core library desugaring
+        minSdk = 33
         targetSdk = 35
-        versionCode = 186
-        versionName = "0.8.5"
+        versionCode = 187
+        versionName = "0.8.6"
         // The Thor is 64-bit ARM; keeping only that ABI keeps ONNX Runtime's native library small.
         ndk { abiFilters += listOf("arm64-v8a") }
     }
@@ -44,6 +45,12 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+    packaging {
+        resources {
+            // stray files from jsoup (same excludes as the NewPipe app)
+            excludes += setOf("META-INF/README.md", "META-INF/CHANGES", "META-INF/COPYRIGHT")
+        }
+    }
     lint {
         abortOnError = false
         checkReleaseBuilds = false
@@ -64,4 +71,6 @@ android {
 dependencies {
     // DIG: on-device HQ vocal separation (the MDX-Net model is downloaded on first use)
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    // DIG: YouTube audio (GPL-3.0, from JitPack); keep it current when YouTube changes things
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
 }

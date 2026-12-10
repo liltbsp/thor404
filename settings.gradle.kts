@@ -10,6 +10,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // NewPipe Extractor (DIG's YouTube audio) is published on JitPack
+        maven { url = uri("https://jitpack.io") }
     }
 }
 rootProject.name = "THOR404"

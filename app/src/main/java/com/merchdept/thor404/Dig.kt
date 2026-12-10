@@ -10,7 +10,7 @@ import kotlin.math.min
 
 /**
  * DIG: crate digging inside THOR-404. NEXT RECORD finds a random record on Discogs that matches the
- * filters, pulls its audio from the YouTube video linked on the release, splits it into stems,
+ * filters, pulls its audio (YouTube, else archive.org, else a 30 s preview: see [AudioSources]), splits it into stems,
  * finds the tempo, key and 7 chops, and locks them to the project tempo.
  */
 object Dig {
@@ -32,13 +32,15 @@ object Dig {
     @Volatile var yearTo = 1979
     @Volatile var obscurity = 0.7f
     @Volatile var sepMode = VocalSep.QUICK
-    /** 0: Discogs + YouTube, 1: audio files on the Thor (Music, Download, Packs, Recordings). */
+    /** 0: Discogs (+ YouTube / archive.org / previews), 1: audio files on the Thor (Music, Download, Packs, Recordings). */
     @Volatile var source = 0
     val SOURCES = arrayOf("DISCOGS", "MY FILES")
 
     // ---- what's loaded
     class Meta(val title: String, val artist: String, val year: Int, val country: String, val styles: List<String>,
-               val format: String, val id: Long, val videoId: String, val track: String)
+               val format: String, val id: Long, val videoId: String, val track: String,
+               /** Where the audio came from: YOUTUBE, ARCHIVE.ORG, ITUNES PREVIEW · 30 S ... */
+               val via: String = "")
 
     class Loaded(
         val meta: Meta, val file: File, val grid: DigAnalysis.Grid, val keyRoot: Int, val minor: Boolean,
@@ -151,24 +153,16 @@ object Dig {
                         status = it
                     } ?: throw IllegalStateException("NOTHING FOUND · WIDEN THE FILTERS")
                     seen.add(rec.id)
-                    val meta = Meta(rec.title, rec.artist, rec.year, rec.country, rec.styles, rec.format, rec.id, rec.videoId, rec.track)
-                    pending = meta
+                    pending = Meta(rec.title, rec.artist, rec.year, rec.country, rec.styles, rec.format, rec.id, rec.videoId, rec.track)
                     step = 1; stepProgress = 0f; status = "PULLING THE AUDIO"
-                    val stream = try { YouTubeAudio.stream(rec.videoId) } catch (e: Exception) { null }
-                    if (stream == null) { status = "VIDEO UNAVAILABLE · NEXT ONE"; continue }
-                    val ext = if (stream.mime.contains("mp4")) "m4a" else "webm"
-                    val f = File(cacheDir(), "${rec.videoId}.$ext")
-                    if (!f.isFile || f.length() < 10_000) {
-                        try {
-                            YouTubeAudio.download(stream, f, 30L shl 20) { stepProgress = it * 0.8f }
-                        } catch (e: Exception) {
-                            f.delete(); status = "DOWNLOAD FAILED · NEXT ONE"; continue
-                        }
-                    }
-                    process(meta, f)
+                    val got = AudioSources.fetch(rec, cacheDir(), { status = it }) { stepProgress = it * 0.8f }
+                    if (got == null) { status = "NO AUDIO FOR THIS ONE · NEXT"; continue }
+                    val meta = Meta(rec.title, rec.artist, rec.year, rec.country, rec.styles, rec.format, rec.id, rec.videoId, rec.track, got.via)
+                    pending = meta
+                    process(meta, got.file)
                     return@execute
                 }
-                if (!cancel) throw IllegalStateException("YOUTUBE WOULDN'T GIVE THE AUDIO · TRY MY FILES")
+                if (!cancel) throw IllegalStateException("NO AUDIO FOUND · " + AudioSources.lastWhy.ifEmpty { "TRY MY FILES" })
             } catch (e: Exception) {
                 fail(e.message ?: "DIG FAILED")
             } catch (e: OutOfMemoryError) {
