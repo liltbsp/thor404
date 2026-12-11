@@ -35,6 +35,22 @@ class HiScoreUI : ModeUI() {
     private fun isHi(p: Patch?) = p != null && p[P.ENGINE] > 0.5f
     private val onPad: Boolean get() = isHi(Thor.cursorPad.synth)
     private fun patch(): Patch = if (onPad) Thor.cursorPad.synth!! else scratch
+    /** The HI-SCORE pad last open on this page (where TO HS sends pads). */
+    private var lastPad: Pad? = null
+
+    /** Put pad [b]/[p]'s audio in sample slot A (0) or B (1) of the HI-SCORE sound you're working on. */
+    fun sendPad(b: Int, p: Int, slot: Int) {
+        val src = Thor.pads[b][p]
+        if (src.sample == null) { Thor.toast("${src.label} HAS NO AUDIO"); return }
+        val lp = lastPad?.takeIf { isHi(it.synth) }
+        val pt = lp?.synth ?: scratch
+        if (lp != null) Thor.markUndo(lp)
+        val param = if (slot == 0) P.S_A else P.S_B
+        val lvl = if (slot == 0) P.S_A_LVL else P.S_B_LVL
+        pt[param] = HiScore.padRef(b, p).toFloat()
+        if (pt[lvl] < 0.05f) pt[lvl] = 0.5f
+        Thor.toast("${src.label} ${src.name} → HI-SCORE SLOT ${if (slot == 0) "A" else "B"}" + if (lp != null) " ON ${lp.label}" else " · MAKE SYNTH TO KEEP IT")
+    }
 
     // ---------------------------------------------------------------- touch targets (rebuilt every frame)
 
@@ -163,6 +179,7 @@ class HiScoreUI : ModeUI() {
     // ---------------------------------------------------------------- top screen
 
     override fun drawTop(g: Gfx, now: Long) {
+        if (onPad) lastPad = Thor.cursorPad
         Common.status(g, "HI-SCORE")
         topHits.clear()
         val pt = patch()

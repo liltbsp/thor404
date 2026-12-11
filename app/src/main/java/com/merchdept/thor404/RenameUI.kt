@@ -25,7 +25,18 @@ class RenameUI : ModeUI() {
     private val footer = arrayOf("KEEP NAME", "SAVE NAME")
     private val MAX = 24
 
+    /** Free text entry (no file): [done] gets the typed text, B cancels. */
+    private var textDone: ((String) -> Unit)? = null
+
+    fun openText(title: String, initial: String, done: (String) -> Unit) {
+        open(File(initial.ifEmpty { " " }), title, null)
+        textDone = done
+        text.setLength(0)
+        text.append(initial)
+    }
+
     fun open(d: File, what: String, done: (() -> Unit)? = null) {
+        textDone = null
         dir = d
         kind = what
         onDone = done
@@ -41,6 +52,8 @@ class RenameUI : ModeUI() {
         Modes.renameOpen = false
         dir = null
     }
+
+    private val isText: Boolean get() = textDone != null
 
     private fun type(ch: Char) {
         if (text.length >= MAX) {
@@ -60,6 +73,7 @@ class RenameUI : ModeUI() {
         s.uppercase().filter { it.isLetterOrDigit() || it in " -_()" }.trim().take(MAX)
 
     private fun commit() {
+        textDone?.let { cb -> val s = clean(text.toString()); textDone = null; close(); if (s.isNotEmpty()) cb(s); return }
         val d = dir ?: return close()
         val name = clean(text.toString())
         val done = onDone
@@ -73,13 +87,17 @@ class RenameUI : ModeUI() {
             var target = File(d.parentFile, name)
             var n = 2
             while (target.exists()) target = File(d.parentFile, "$name ${n++}")
-            if (d.renameTo(target)) Thor.toast("SAVED AS ${target.name}")
+            if (d.renameTo(target)) {
+                if (Project.current == d) Project.current = target
+                Thor.toast("SAVED AS ${target.name}")
+            }
             else Thor.toast("COULDN'T RENAME - KEPT ${d.name}")
             done?.invoke()
         }
     }
 
     private fun keep() {
+        if (textDone != null) { textDone = null; close(); return }
         val d = dir
         val done = onDone
         close()
@@ -99,8 +117,8 @@ class RenameUI : ModeUI() {
         g.box(150f, t, 810f, b, Pal.PANEL, 14f)
         g.outline(150f, t, 810f, b, Pal.OR, 2f, 14f)
         if (pop < 0.8f) return
-        g.pixel("NAME YOUR $kind", 180f, t + 52f, 40f, Pal.OR)
-        g.label("saved as ${dir?.name ?: ""}", 780f, t + 44f, 10.5f, Pal.DIM, Paint.Align.RIGHT)
+        g.pixel(if (isText) kind else "NAME YOUR $kind", 180f, t + 52f, 40f, Pal.OR)
+        if (!isText) g.label("saved as ${dir?.name ?: ""}", 780f, t + 44f, 10.5f, Pal.DIM, Paint.Align.RIGHT)
         // text box
         g.box(180f, t + 76f, 780f, t + 146f, Pal.BG, 8f)
         g.outline(180f, t + 76f, 780f, t + 146f, Pal.BORDER, 1.5f, 8f)
@@ -110,8 +128,8 @@ class RenameUI : ModeUI() {
         if ((now / 450) % 2 == 0L) g.rect(200f + cw, t + 88f, 204f + cw, t + 134f, Pal.OR)
         g.label("${shown.length}/$MAX", 770f, t + 140f, 9.5f, Pal.DIM, Paint.Align.RIGHT)
         g.label("type on the bottom screen · D-PAD + A types · X delete · Y space", 180f, t + 178f, 11f, Pal.TEXT2)
-        g.label("START  save name", 180f, t + 204f, 11f, Pal.OR, bold = true)
-        g.label("B  keep ${dir?.name ?: ""}", 400f, t + 204f, 11f, Pal.TEXT2, bold = true)
+        g.label(if (isText) "START  ok" else "START  save name", 180f, t + 204f, 11f, Pal.OR, bold = true)
+        g.label(if (isText) "B  cancel" else "B  keep ${dir?.name ?: ""}", 400f, t + 204f, 11f, Pal.TEXT2, bold = true)
     }
 
     // ---- Bottom screen: keyboard
@@ -138,7 +156,7 @@ class RenameUI : ModeUI() {
         g.button(14f, t, 14f + 5 * KW + 4 * 5f, t + KH, "SPACE", cur && col <= 4, Pal.OR, 15f)
         g.button(14f + 5 * (KW + 5f), t, 14f + 8 * KW + 7 * 5f, t + KH, "DEL", cur && col in 5..7, Pal.RED, 15f)
         g.button(14f + 8 * (KW + 5f), t, 526f, t + KH, "CLR", cur && col >= 8, Pal.RED, 15f)
-        Common.footer(g, footer, { k -> k == 1 }, { k -> if (k == 1) Pal.GREEN else Pal.OR })
+        Common.footer(g, if (isText) arrayOf("CANCEL", "OK") else footer, { k -> k == 1 }, { k -> if (k == 1) Pal.GREEN else Pal.OR })
     }
 
     private fun pressKey(r: Int, c: Int) {

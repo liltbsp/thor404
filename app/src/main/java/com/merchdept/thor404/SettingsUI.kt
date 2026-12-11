@@ -102,7 +102,7 @@ class SettingsUI : ModeUI() {
             g.box(676f, 422f, 924f, 428f, Pal.LINE, 3f)
             g.box(676f, 422f, 676f + 248f * Thor.engine.inputLevel.coerceIn(0f, 1f), 428f, Pal.OR2, 3f)
         }
-        g.label("THOR-404 v0.8.10 · ${Thor.sr / 1000} kHz", 668f, 448f, 10f, Pal.DIM)
+        g.label("THOR-404 v0.8.11 · ${Thor.sr / 1000} kHz", 668f, 448f, 10f, Pal.DIM)
         g.label("files: Android/data/com.merchdept.thor404", 668f, 466f, 9.5f, Pal.DIM)
         g.label("last input: " + g.fit(Thor.lastInput, 20), 668f, 480f, 9.5f, Pal.DIM)
         g.label("D-PAD pick · A choose · ◀▶ change value", 668f, 494f, 9.5f, Pal.DIM)

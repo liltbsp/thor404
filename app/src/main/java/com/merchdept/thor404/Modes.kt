@@ -35,6 +35,8 @@ object Modes {
     val synth = SynthUI()
     val dig = DigUI()
     val hiscore = HiScoreUI()
+    val forecast = ForecastUI()
+    val breaker = BreakerUI()
     val pickerUI = FxPickerUI()
     val rename = RenameUI()
     @Volatile var renameOpen = false
@@ -44,19 +46,19 @@ object Modes {
     @Volatile var confirmOpen = false
     @Volatile var setupOpen = false
     @Volatile var picker = false
-    private val all = arrayOf<ModeUI>(perform, edit, seq, piano, mixer, fx, stems, settings, song, playlist, synth, dig, hiscore)
+    private val all = arrayOf<ModeUI>(perform, edit, seq, piano, mixer, fx, stems, settings, song, playlist, synth, dig, hiscore, forecast, breaker)
 
     // Left-edge page drawer on the top screen
     @Volatile var drawerOpen = false
     private var drawerAnim = 0f
     private var edgeId = -1
     private var edgeX0 = 0f
-    private val PAGES = arrayOf("PERFORM", "SAMPLE EDIT", "SEQUENCER", "PATTERN SEQ", "PLAYLIST", "PIANO ROLL", "NOVA SYNTH", "HI-SCORE", "DIG", "MIXER", "FX", "STEMS", "FILES", "SETTINGS")
-    private val PAGE_HINT = arrayOf("SHIFT+A", "SHIFT+Y", "SHIFT+X", "SHIFT+X ×2", "SHIFT+X ×3", "", "", "", "", "SHIFT+B", "", "", "SHIFT+SEL", "")
+    private val PAGES = arrayOf("PERFORM", "SAMPLE EDIT", "SEQUENCER", "PATTERN SEQ", "PLAYLIST", "PIANO ROLL", "NOVA SYNTH", "HI-SCORE", "FORECAST", "BRAKR", "DIG", "MIXER", "FX", "STEMS", "FILES", "SETTINGS")
+    private val PAGE_HINT = arrayOf("SHIFT+A", "SHIFT+Y", "SHIFT+X", "SHIFT+X ×2", "SHIFT+X ×3", "", "VST", "VST", "VST", "VST", "VST", "SHIFT+B", "", "", "SHIFT+SEL", "")
     /** Mode for each drawer row (-1 = the file browser). */
-    private val PAGE_MODE = intArrayOf(ModeId.PERFORM, ModeId.EDIT, ModeId.SEQ, ModeId.SONG, ModeId.PLAYLIST, ModeId.PIANO, ModeId.SYNTH, ModeId.HISCORE, ModeId.DIG, ModeId.MIXER,
+    private val PAGE_MODE = intArrayOf(ModeId.PERFORM, ModeId.EDIT, ModeId.SEQ, ModeId.SONG, ModeId.PLAYLIST, ModeId.PIANO, ModeId.SYNTH, ModeId.HISCORE, ModeId.FORECAST, ModeId.BREAKER, ModeId.DIG, ModeId.MIXER,
         ModeId.FX, ModeId.STEMS, -1, ModeId.SETTINGS)
-    private const val ROW = 34f
+    private const val ROW = 30f
 
     fun openPicker(target: Int) = pickerUI.open(target)
 
@@ -189,8 +191,8 @@ object Modes {
             val on = i == cur
             g.box(x0 + 14f, y, x1 - 14f, y + ROW - 5f, if (on) Pal.OR else Pal.BAR, 8f)
             if (i == drawerSel && drawerKeys) g.outline(x0 + 10f, y - 3f, x1 - 10f, y + ROW - 2f, Pal.OR2, 2f, 10f)
-            g.pixel(p, x0 + 28f, y + 22f, 20f, if (on) Pal.BG else Pal.TEXT)
-            if (PAGE_HINT[i].isNotEmpty()) g.label(PAGE_HINT[i], x1 - 26f, y + 18f, 9.5f, if (on) Pal.BG else Pal.DIM, Paint.Align.RIGHT, true)
+            g.pixel(p, x0 + 28f, y + 19f, 18f, if (on) Pal.BG else Pal.TEXT)
+            if (PAGE_HINT[i].isNotEmpty()) g.label(PAGE_HINT[i], x1 - 26f, y + 16f, 9.5f, if (on) Pal.BG else Pal.DIM, Paint.Align.RIGHT, true)
         }
     }
     private var last = 0L

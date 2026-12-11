@@ -85,6 +85,8 @@ class AudioEngine(val sr: Int) {
     private val synths = Array(10) { arrayOfNulls<SynthInst>(Thor.PADS) }
     /** Audition instrument for the synth page when the cursor pad is not a synth. */
     private var prevSynth: SynthInst? = null
+    /** BRAKR loop player (plays into the current bank's channel). */
+    val breaker = BreakPlayer(sr)
     private var prevPatch: Patch? = null
     private var prevBank = 0
     private val bankR = Array(10) { FloatArray(block) }
@@ -524,6 +526,8 @@ class AudioEngine(val sr: Int) {
         val ps = prevSynth
         val pp = prevPatch
         if (ps != null && pp != null && !ps.idle) ps.render(pp, bankL[prevBank], bankR[prevBank], block, 1f, spb)
+        val bb = Thor.bank.coerceIn(0, 9)
+        breaker.render(bankL[bb], bankR[bb], block, spb, transport, beatClock - block / spb)
 
         // ---- Channels -> master and sends
         java.util.Arrays.fill(outL, 0f)

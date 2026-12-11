@@ -2,6 +2,52 @@
 
 An SP-404-style sampler for the AYN Thor. Pads go on the bottom touchscreen, the editor goes on the top screen, and every stick, trigger and button does something.
 
+## New in v0.8.11
+
+**VSTS tab.** The menu has a new **VSTS** tile that holds every instrument: NOVA SYNTH, HI-SCORE, FORECAST, BRAKR and DIG. They're also in the page drawer, marked VST.
+
+**FORECAST: a live-weather synth.** Type any city, or pick one from PLACES, and the city's current weather becomes the patch. Each part of the weather drives part of the sound, and the screen shows what each reading is doing:
+
+- **Temperature:** brightness and the wavetable position.
+- **Humidity:** reverb, chorus and the length of the tails.
+- **Wind and gusts:** a wind layer you can hear, plus wobble and detune.
+- **Wind direction:** the interval of osc B.
+- **Rain:** a crackle layer of droplets, plus echoes.
+- **Cloud:** darker tone and slower attack.
+- **Pressure:** sub weight and the filter envelope.
+- **Sky (clear, fog, rain, snow, thunder):** which wavetables are used and how much drive.
+- **Day or night:** osc B's octave.
+
+The weather updates every 10 minutes and the sound morphs to it slowly.
+
+- **FREEZE** holds the current weather. While it's frozen, you can drag any reading to make up your own weather.
+- **Favorite places:** tap the star to save the city you're on. Favorites sit at the top of PLACES and load straight away, with no search. Tap the star again to remove one.
+- **SAVE PRESET** stores the weather with DEPTH, TEXTURE and octave. Saving with a name you've already used overwrites that preset. **PRESETS** lists them newest first and recalls the weather exactly as it was saved, frozen.
+- **DEPTH** sets how far the weather pushes the sound, and **TEXTURE** sets how loud the wind and rain layers are.
+- **MAKE SYNTH** puts the sound on the cursor pad.
+
+Weather data comes from [Open-Meteo](https://open-meteo.com) (free, no account), so FORECAST needs an internet connection to fetch new weather.
+
+**BRAKR: a break chopper for jungle and drum n bass.** LOAD a break from any pad, or from one of 8 starter breaks made on the Thor. BRAKR cuts it on the 16th grid, snaps the cuts to the real hits, and sorts the slices into kicks, snares and hats. You can tap any slice to hear it or to correct what it is.
+
+- **Patterns:** 80 chop patterns: 22 jungle, 21 intelligent, 22 drum n bass and 15 breakcore. They include rolls, ghost notes, reversed and pitched snares, and slice-order edits.
+- **PATTERN, AMOUNT and FX:** PATTERN rolls a new chop from the current genre, and the AMOUNT slider sets how wild it gets. FX scatters stutters, reverses, stretches and tape stops across the loop.
+- **Lanes:** the KICK, SNARE, HAT, BREAK and FX lanes are editable. Tap a cell to place a hit.
+- **STEP tab:** edit any step's hit, pitch, gate, reverse, repeats and FX.
+- **Performance pads:** hold STUTTER, REVERSE, STRETCH or TAPE STOP while it plays. It stays in time with the sequencer.
+- **SOUND tab:** a sample-rate fader from 44.1 down to 4 kHz (with an SP 26 kHz preset), plus filter, drive, bit crush, reverb and pitch. REPITCH speeds the break up the jungle way (pitch rises with tempo), or KEEP PITCH leaves it alone.
+- **TO PAD** bounces the 2-bar loop, with the effects, onto the cursor pad.
+- **TO KIT** puts the slices the chop uses onto the current bank's pads and writes the chop into the sequencer.
+
+**Send pads to HI-SCORE.** The pads page's FN screen has a new **TO HS** tool. Tap a pad and its audio goes into a HI-SCORE sample slot. Tap TO HS again to switch between slot A and slot B. It goes to the HI-SCORE pad you last had open, or to the HI-SCORE sound you're building if you haven't put one on a pad yet.
+
+**Overwrite save for projects.** THOR-404 now remembers which saved project you're working on. That's the one you loaded, or the one you last saved as, and it's still remembered after the app restarts.
+
+- **SAVE PJ** (Y on the projects tab, or the menu tile) now asks whether to **OVERWRITE** that project with what you have now, **SAVE AS NEW** to keep it and save a new copy, or **CANCEL**.
+- If the session has never been saved, SAVE PJ saves a new project the same way it always has.
+- **SAVE & NEW** saves over your current project before it clears the session, so you don't end up with a duplicate.
+- Renaming a project keeps it linked, and NEW PROJECT unlinks it.
+
 ## New in v0.8.10
 
 **CUTOFF BANK mode.** The CUTOFF button now cycles through three settings: OFF, then CUT ALL, then CUT BANK.

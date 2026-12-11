@@ -1,5 +1,6 @@
 package com.merchdept.thor404
 
+import java.io.File
 import android.graphics.Paint
 import android.view.KeyEvent
 
@@ -90,12 +91,19 @@ object Project {
     /** Set on the io thread after SAVE & NEW has saved; the UI thread then clears the session. */
     @Volatile var pendingNew = false
 
+    /** The saved project this session was loaded from or last saved as (null = never saved). */
+    @Volatile var current: File? = null
+
+    /** [current], if that folder still holds a project. */
+    fun currentOk(): File? = current?.takeIf { Storage.isProject(it) && it.name != Storage.AUTOSAVE }
+
     fun askNew() {
+        val cur = currentOk()
         Modes.confirm.ask(
             "NEW PROJECT",
             arrayOf("Start a clean session: default kit on bank A, empty banks,",
                 "patterns, pattern sequencer and playlist, mixer reset, 92 BPM.",
-                "Theme, style, background pictures and buttons stay."),
+                if (cur != null) "SAVE & NEW saves over ${cur.name} first." else "Theme, style, background pictures and buttons stay."),
             arrayOf("SAVE & NEW", "NEW WITHOUT SAVING", "CANCEL"),
             arrayOf({ saveAndNew() }, { newProject() }, { Thor.toast("KEPT YOUR PROJECT") }),
             danger = 1
@@ -106,9 +114,10 @@ object Project {
         Thor.busy = "SAVING PROJECT"
         Storage.io.execute {
             try {
-                val d = Storage.uniqueDir(Storage.projects, "BEAT")
+                val cur = currentOk()
+                val d = cur ?: Storage.uniqueDir(Storage.projects, "BEAT")
                 Storage.saveProject(d)
-                Thor.toast("SAVED AS ${d.name}")
+                Thor.toast(if (cur != null) "SAVED OVER ${d.name}" else "SAVED AS ${d.name}")
                 pendingNew = true
             } catch (e: Exception) {
                 Thor.toast("SAVE FAILED · PROJECT KEPT")
@@ -133,6 +142,7 @@ object Project {
         Seq.recording = false
         Seq.queued = -1
         for (b in Thor.pads) for (p in b) { p.clear(); p.undo = null }
+        current = null
         SampleFactory.applyDefaultBank()
         for (p in Seq.patterns) { p.length = 16; p.events = emptyArray() }
         Seq.current = 0

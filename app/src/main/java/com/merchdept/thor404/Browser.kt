@@ -142,6 +142,7 @@ object Browser {
                     busy = "LOADING PROJECT"
                     Storage.io.execute {
                         val ok = Storage.loadProject(e.file)
+                        if (ok) Project.current = e.file
                         busy = ""
                         Thor.toast(if (ok) "LOADED ${e.label}" else "PROJECT DAMAGED")
                     }
@@ -288,10 +289,44 @@ object Browser {
         }
     }
 
+    /** SAVE PJ: working on a saved project → OVERWRITE it or SAVE AS NEW; otherwise save a new one. */
     fun saveProject() {
+        val cur = Project.currentOk()
+        if (cur == null) {
+            saveProjectNew()
+            return
+        }
+        Modes.confirm.ask(
+            "SAVE PROJECT",
+            arrayOf("You're working on ${cur.name}.",
+                "OVERWRITE replaces it with what you have now.",
+                "SAVE AS NEW keeps it and saves a new copy."),
+            arrayOf("OVERWRITE " + cur.name.take(16), "SAVE AS NEW", "CANCEL"),
+            arrayOf({ overwriteProject(cur) }, { saveProjectNew() }, { Thor.toast("NOT SAVED") }),
+            danger = 0
+        )
+    }
+
+    fun overwriteProject(d: File) {
+        busy = "SAVING PROJECT"
+        Storage.io.execute {
+            try {
+                Storage.saveProject(d)
+                Project.current = d
+                Thor.toast("SAVED OVER ${d.name}")
+            } catch (e: Exception) {
+                Thor.toast("SAVE FAILED")
+            }
+            busy = ""
+            if (open && tab == 2) refresh()
+        }
+    }
+
+    fun saveProjectNew() {
         busy = "SAVING PROJECT"
         Storage.io.execute {
             val d = Storage.uniqueDir(Storage.projects, "BEAT")
+            Project.current = d
             Storage.saveProject(d)
             busy = ""
             if (open && tab == 2) refresh()

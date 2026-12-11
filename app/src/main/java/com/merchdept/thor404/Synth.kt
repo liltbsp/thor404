@@ -134,6 +134,12 @@ object P {
     }
     fun slot(s: Int, k: Int): Int = CL_SLOT0 + s * CL_N + k
 
+    // ---- FORECAST weather textures (appended: older patches load with them off)
+    val WX_WIND = d("WIND", 0f, 1f, 0f)
+    val WX_GUST = d("GUSTS", 0f, 1f, 0.3f)
+    val WX_RAIN = d("RAIN", 0f, 1f, 0f)
+    val WX_DRIFT = d("DRIFT", 0f, 1f, 0f)
+
     val COUNT = defs.size
     val CHIP_WAVES = arrayOf("PULSE", "TRI", "SAW", "NOISE", "TABLE")
 
@@ -390,6 +396,14 @@ private class SVoice(uni: Int) {
     var crushR = 0f
     var crushN = 0
     var t = 0L
+    // FORECAST textures
+    val wf = Zdf()
+    val wfr = Zdf()
+    var rainE = 0f
+    var rainPan = 0f
+    var rainHp = 0f
+    var rainPrev = 0f
+    var drift = 0f
 }
 
 /** One playing NOVA instrument (one per synth pad). Only touched on the audio thread. */
@@ -403,6 +417,9 @@ class SynthInst(private val sr: Int) {
     private var sh1 = 0f
     private var sh2 = 0f
     private var lastMono = -1
+    // FORECAST gusts (control rate)
+    private var gust = 0f
+    private var gustTarget = 0f
     // arpeggiator
     private val held = ArrayList<Int>()
     private var arpPos = 0.0
@@ -562,6 +579,18 @@ class SynthInst(private val sr: Int) {
         val crushLv = 2f.pow(16f - crush * 12f)
         val vibAmt = p[P.VIB] * 0.7f
         val vibHz = 3f + 5f * p[P.VIB_RATE]
+        // FORECAST: wind (band-passed noise that gusts), rain (crackle droplets), drift (pitch wander)
+        val wind = p[P.WX_WIND]
+        val gustAmt = p[P.WX_GUST]
+        val rain = p[P.WX_RAIN]
+        val driftAmt = p[P.WX_DRIFT]
+        if (wind > 0.001f || driftAmt > 0.001f) {
+            if (rnd.nextFloat() < n / sr.toFloat() * (0.4f + 2.5f * gustAmt)) gustTarget = rnd.nextFloat() * (0.3f + 0.7f * gustAmt)
+            gust += (gustTarget - gust) * (n / sr.toFloat() * (0.8f + 3f * gustAmt)).coerceAtMost(1f)
+        }
+        val windAmp = wind * (0.35f + 1.1f * gust) * 1.4f
+        val windFc = 350f + 2600f * gust * (0.5f + 0.5f * gustAmt)
+        val rainP = rain * rain * 0.004f
 
         for (v in voices) {
             if (!v.active) continue
@@ -571,8 +600,15 @@ class SynthInst(private val sr: Int) {
             val vt = v.t / sr.toFloat()
             val vib = if (vibAmt > 0.001f) vibAmt * ((vt - 0.15f) / 0.3f).coerceIn(0f, 1f) * sin(2 * PI * vibHz * vt).toFloat() else 0f
             v.t += n
-            val semisA = p[P.A_OCT] * 12 + p[P.A_SEMI] + p[P.A_FINE] / 100f + lPitch * 12f + vib
-            val semisB = p[P.B_OCT] * 12 + p[P.B_SEMI] + p[P.B_FINE] / 100f + lPitch * 12f + vib
+            if (driftAmt > 0.001f) {
+                v.drift += (rnd.nextFloat() - 0.5f) * 0.05f * driftAmt
+                v.drift *= 0.995f
+                v.drift = v.drift.coerceIn(-0.6f, 0.6f)
+            }
+            val dr = v.drift * driftAmt * 0.6f
+            if (wind > 0.001f) { v.wf.set(sr, windFc, 0.55f); v.wfr.set(sr, windFc * 1.13f, 0.55f) }
+            val semisA = p[P.A_OCT] * 12 + p[P.A_SEMI] + p[P.A_FINE] / 100f + lPitch * 12f + vib + dr
+            val semisB = p[P.B_OCT] * 12 + p[P.B_SEMI] + p[P.B_FINE] / 100f + lPitch * 12f + vib - dr * 0.7f
             val modLvl = v.mod.level
             val pitchMod = modLvl * p[P.M_PITCH]
             v.freq += (v.target - v.freq) * (1f - (1f - glideCoef).pow(n))
@@ -653,6 +689,20 @@ class SynthInst(private val sr: Int) {
                     1 -> { xl = v.fl2.p(v.fl.low); xr = v.fr2.p(v.fr.low) }
                     2 -> { xl = v.fl.band; xr = v.fr.band }
                     else -> { xl = v.fl.high; xr = v.fr.high }
+                }
+                if (wind > 0.001f) {
+                    v.wf.p(rnd.nextFloat() * 2f - 1f); v.wfr.p(rnd.nextFloat() * 2f - 1f)
+                    xl += v.wf.band * windAmp; xr += v.wfr.band * windAmp
+                }
+                if (rain > 0.001f) {
+                    if (rnd.nextFloat() < rainP) { v.rainE = 0.35f + rnd.nextFloat() * 0.65f; v.rainPan = rnd.nextFloat() * 2f - 1f }
+                    if (v.rainE > 0.001f) {
+                        val x = (rnd.nextFloat() * 2f - 1f) * v.rainE
+                        v.rainHp = 0.7f * (v.rainHp + x - v.rainPrev); v.rainPrev = x
+                        v.rainE *= 0.982f
+                        val dd = v.rainHp * rain * 0.9f
+                        xl += dd * (1f - max(0f, v.rainPan)); xr += dd * (1f + min(0f, v.rainPan))
+                    }
                 }
                 val g = env * velGain * ampMod
                 bufL[i] += xl * g * (1f - max(0f, panBase))

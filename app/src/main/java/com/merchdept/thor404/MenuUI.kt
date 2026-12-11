@@ -5,7 +5,7 @@ import android.view.KeyEvent
 
 /** The mode menu (Select). */
 class MenuUI : ModeUI() {
-    private val items = arrayOf(
+    private val mainItems = arrayOf(
         "PERFORM" to "pads + stick FX",
         "SAMPLE EDIT" to "chop, trim, stretch",
         "SEQUENCER" to "patterns + song",
@@ -16,19 +16,40 @@ class MenuUI : ModeUI() {
         "FILES" to "packs + projects",
         "PLAYLIST" to "arrange clips",
         "PATTERN SEQ" to "chain patterns",
-        "SAVE" to "save as new project",
+        "SAVE" to "save the project",
         "SETTINGS" to "themes, mic, buttons",
-        "NOVA SYNTH" to "wavetable synth",
-        "NEW PROJECT" to "start a clean session",
-        "DIG" to "crate digging",
-        "HI-SCORE" to "game lead synth"
+        "VSTS" to "synths + instruments",
+        "NEW PROJECT" to "start a clean session"
     )
-    private val hints = arrayOf("SHIFT+A", "SHIFT+Y", "SHIFT+X", "", "SHIFT+B", "", "", "SHIFT+SEL", "SHIFT+X ×3", "SHIFT+X ×2", "", "", "", "", "", "")
+    private val mainHints = arrayOf("SHIFT+A", "SHIFT+Y", "SHIFT+X", "", "SHIFT+B", "", "", "SHIFT+SEL", "SHIFT+X ×3", "SHIFT+X ×2", "", "", "5 INSIDE", "")
+    /** The VSTS tab: the instruments, each a page of its own. */
+    private val vstItems = arrayOf(
+        "NOVA SYNTH" to "wavetable synth",
+        "HI-SCORE" to "game lead synth + sampler",
+        "FORECAST" to "live weather synth",
+        "BRAKR" to "break chopper",
+        "DIG" to "crate digging",
+        "< BACK" to "main menu"
+    )
+    private val vstModes = intArrayOf(ModeId.SYNTH, ModeId.HISCORE, ModeId.FORECAST, ModeId.BREAKER, ModeId.DIG, -1)
+    private var page = 0
+    private val items get() = if (page == 1) vstItems else mainItems
+    private val hints get() = if (page == 1) arrayOf("VST", "VST", "VST", "VST", "VST", "B") else mainHints
     private var sel = 0
 
     override fun onEnter() {}
 
+    fun openVsts() { page = 1; sel = 0 }
+
     private fun choose(i: Int) {
+        if (page == 1) {
+            val m = vstModes.getOrNull(i) ?: return
+            if (m < 0) { page = 0; sel = 12; return }
+            page = 0
+            sel = 12
+            Modes.go(m)
+            return
+        }
         when (i) {
             in 0..6 -> Modes.go(i)
             7 -> {
@@ -42,25 +63,28 @@ class MenuUI : ModeUI() {
                 Browser.saveProject()
             }
             11 -> Modes.go(ModeId.SETTINGS)
-            12 -> Modes.go(ModeId.SYNTH)
+            12 -> openVsts()
             13 -> {
                 Thor.menuOpen = false
                 Project.askNew()
             }
-            14 -> Modes.go(ModeId.DIG)
-            15 -> Modes.go(ModeId.HISCORE)
         }
     }
 
+    private fun isCurrent(i: Int): Boolean =
+        if (page == 1) vstModes.getOrNull(i)?.let { it >= 0 && it == Thor.mode } == true
+        else (i < 7 && i == Thor.mode) || (i == 9 && Thor.mode == ModeId.SONG) || (i == 8 && Thor.mode == ModeId.PLAYLIST) ||
+            (i == 12 && Thor.mode in intArrayOf(ModeId.SYNTH, ModeId.HISCORE, ModeId.FORECAST, ModeId.BREAKER, ModeId.DIG))
+
     override fun drawTop(g: Gfx, now: Long) {
-        Common.status(g, "MENU")
+        Common.status(g, if (page == 1) "MENU · VSTS" else "MENU")
         val w = (932f - 3f * 12f) / 4f
         val h = (482f - 3f * 10f) / 4f
         for ((i, it) in items.withIndex()) {
             val l = 14f + (i % 4) * (w + 12f)
             val t = 44f + (i / 4) * (h + 10f)
             val on = i == sel
-            val current = (i < 7 && i == Thor.mode) || (i == 9 && Thor.mode == ModeId.SONG) || (i == 8 && Thor.mode == ModeId.PLAYLIST) || (i == 12 && Thor.mode == ModeId.SYNTH) || (i == 14 && Thor.mode == ModeId.DIG) || (i == 15 && Thor.mode == ModeId.HISCORE)
+            val current = isCurrent(i)
             g.box(l, t, l + w, t + h, if (on) Pal.OR else Pal.PANEL, 10f)
             g.outline(l, t, l + w, t + h, if (current) Pal.OR2 else Pal.LINE, if (current) 2f else 1f, 10f)
             g.pixel(it.first, l + 16f, t + 48f, 40f, if (on) Pal.BG else Pal.OR)
@@ -77,12 +101,17 @@ class MenuUI : ModeUI() {
             val t = 14f + (i / 4) * (h + 8f)
             g.button(l, t, l + w, t + h, it.first, i == sel, Pal.OR, 12f)
         }
-        Common.footer(g, arrayOf("CLOSE"), { true })
+        if (page == 1) Common.footer(g, arrayOf("BACK", "CLOSE"), { it == 1 }) else Common.footer(g, arrayOf("CLOSE"), { true })
     }
 
     override fun touchBottom(x: Float, y: Float, action: Int, id: Int) {
         if (action != VirtualView.DOWN) return
-        if (Common.footerHit(x, y, 1) == 0) {
+        if (page == 1) {
+            when (Common.footerHit(x, y, 2)) {
+                0 -> { page = 0; sel = 12; return }
+                1 -> { page = 0; Thor.menuOpen = false; return }
+            }
+        } else if (Common.footerHit(x, y, 1) == 0) {
             Thor.menuOpen = false
             return
         }
@@ -102,7 +131,7 @@ class MenuUI : ModeUI() {
         val h = (482f - 3f * 10f) / 4f
         val col = ((x - 14f) / (w + 12f)).toInt()
         val row = ((y - 44f) / (h + 10f)).toInt()
-        if (col in 0..3 && row in 0..3) {
+        if (col in 0..3 && row in 0..3 && row * 4 + col < items.size) {
             sel = row * 4 + col
             choose(sel)
         }
@@ -116,7 +145,8 @@ class MenuUI : ModeUI() {
             KeyEvent.KEYCODE_DPAD_UP -> sel = (sel + items.size - 4) % items.size
             KeyEvent.KEYCODE_DPAD_DOWN -> sel = (sel + 4) % items.size
             KeyEvent.KEYCODE_BUTTON_A -> choose(sel)
-            KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BUTTON_SELECT -> Thor.menuOpen = false
+            KeyEvent.KEYCODE_BUTTON_B -> if (page == 1) { page = 0; sel = 12 } else Thor.menuOpen = false
+            KeyEvent.KEYCODE_BUTTON_SELECT -> { page = 0; Thor.menuOpen = false }
         }
         return true
     }

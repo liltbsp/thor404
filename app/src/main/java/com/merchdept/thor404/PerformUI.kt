@@ -15,11 +15,13 @@ class PerformUI : ModeUI() {
     private val pointerPad = HashMap<Int, Int>()
     private var aPad = -1
     private val footer = arrayOf("REC", "RSMP", "HOLD", "ROLL", "VIS", "CUTOFF", "FN")
-    private val fnFooter = arrayOf("MUTE", "DELETE", "QUANT", "COPY", "UNMUTE", "DONE")
-    private val FN_HELP = arrayOf("TAP PADS TO MUTE / UNMUTE", "TAP A PAD, TAP AGAIN TO DELETE", "PADS LAND ON THE NEXT STEP", "TAP SOURCE PAD, THEN TARGET")
+    private val fnFooter = arrayOf("MUTE", "DELETE", "QUANT", "COPY", "TO HS A", "UNMUTE", "DONE")
+    private val FN_HELP = arrayOf("TAP PADS TO MUTE / UNMUTE", "TAP A PAD, TAP AGAIN TO DELETE", "PADS LAND ON THE NEXT STEP", "TAP SOURCE PAD, THEN TARGET", "TAP A PAD TO SEND IT · TAP TO HS FOR A / B")
     @Volatile var fnPage = false
     private var fn = 0
     private var fnArmed = -1
+    /** TO HS tool: HI-SCORE sample slot pads go to (0 = A, 1 = B). */
+    private var hsSlot = 0
 
 
     fun toggleFn() {
@@ -429,7 +431,8 @@ class PerformUI : ModeUI() {
                 val t = 58f + (fnArmed / 4) * (ph + 10f)
                 g.outline(l, t, l + pw, t + ph, if (fn == 1) Pal.RED else Pal.GREEN, 4f, 10f)
             }
-            Common.footer(g, fnFooter, { k -> k == fn || k == 5 }, { k -> if (k == 1) Pal.RED else Pal.OR })
+            fnFooter[4] = if (hsSlot == 0) "TO HS A" else "TO HS B"
+            Common.footer(g, fnFooter, { k -> k == fn || k == 6 }, { k -> if (k == 1) Pal.RED else if (k == 4) Pal.BLUE else Pal.OR })
             return
         }
         Common.bankStrip(g)
@@ -480,6 +483,11 @@ class PerformUI : ModeUI() {
                 p.mute = src.mute
                 Thor.toast("${src.label} COPIED TO ${p.label}")
                 fnArmed = -1
+            }
+            4 -> {
+                Thor.cursor = pad
+                Thor.flash(pad)
+                Modes.hiscore.sendPad(b, pad, hsSlot)
             }
         }
     }
@@ -539,10 +547,16 @@ class PerformUI : ModeUI() {
                             fnArmed = -1
                         }
                         4 -> {
+                            if (fn == 4) hsSlot = 1 - hsSlot
+                            fn = 4
+                            fnArmed = -1
+                            Thor.toast("TAP A PAD TO SEND IT TO HI-SCORE SLOT ${if (hsSlot == 0) "A" else "B"}")
+                        }
+                        5 -> {
                             for (p in Thor.pads[Thor.bank]) p.mute = false
                             Thor.toast("BANK ${Thor.bankName(Thor.bank)} UNMUTED")
                         }
-                        5 -> toggleFn()
+                        6 -> toggleFn()
                     }
                 }
                 VirtualView.UP -> pointerPad.remove(id)?.let { Thor.release(it) }

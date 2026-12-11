@@ -68,7 +68,8 @@ object Storage {
     val packs: File get() = File(root, "Packs")
     val recordings: File get() = File(root, "Recordings")
     val projects: File get() = File(root, "Projects")
-    val autosaveDir: File get() = File(projects, "_AUTOSAVE")
+    const val AUTOSAVE = "_AUTOSAVE"
+    val autosaveDir: File get() = File(projects, AUTOSAVE)
 
     private val audioExt = setOf("wav", "wave", "mp3", "flac", "ogg", "m4a", "aac", "opus", "aif", "aiff")
     /** Longest sample we load: 10 minutes, enough for a full song. */
@@ -437,6 +438,7 @@ object Storage {
         js.put("bpm", Thor.engine.bpm.toDouble())
         js.put("saved", System.currentTimeMillis())
         js.put("metronome", Thor.engine.metronome)
+        js.put("origin", Project.current?.absolutePath ?: "")
         js.put("seq", seqJson())
         js.put("mix", mixJson())
         js.put("playlist", playlistJson())
@@ -593,6 +595,8 @@ object Storage {
             Key.scale = it.optInt("scale", 0).coerceIn(0, Scales.NAMES.size - 1)
         }
         FxCfg.syncAll()
+        // which saved project this session belongs to (the autosave remembers it across restarts)
+        Project.current = if (dir.name == AUTOSAVE) js.optString("origin", "").takeIf { it.isNotEmpty() }?.let { File(it) } else dir
         return true
     }
 
