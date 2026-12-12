@@ -3,7 +3,7 @@ package com.merchdept.thor404
 /**
  * BRAKR pattern library: 2-bar (32 sixteenth) chop patterns, one character per step.
  *
- *   K kick · k 2nd kick · S snare · s 2nd snare · G ghost snare · H hat · h 2nd hat / ride
+ *   K kick · k 2nd kick · S snare · s 2nd snare · G ghost snare · H hat · h 2nd hat / ride · O open hat
  *   = the break's own slice at this step (plays it straight) · 0-9 A-F slice n of bar one
  *   R snare roll (2 hits) · T triplet roll (3) · Z machine-gun roll (4)
  *   r reversed snare · u snare up 5 · d snare down 5 · ~ restart the last hit
@@ -115,7 +115,7 @@ object BreakPatterns {
     fun lane(c: Char): Int = when (c) {
         'K', 'k' -> 0
         'S', 's', 'G', 'R', 'T', 'Z', 'r', 'u', 'd' -> 1
-        'H', 'h' -> 2
+        'H', 'h', 'O' -> 2
         '=', '~' -> 3
         in '0'..'9', in 'A'..'F' -> 3
         else -> -1

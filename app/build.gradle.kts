@@ -12,8 +12,8 @@ android {
         // 33 (Android 13, what the Thor runs): NewPipe Extractor needs it without core library desugaring
         minSdk = 33
         targetSdk = 35
-        versionCode = 192
-        versionName = "0.8.11"
+        versionCode = 193
+        versionName = "0.8.12"
         // The Thor is 64-bit ARM; keeping only that ABI keeps ONNX Runtime's native library small.
         ndk { abiFilters += listOf("arm64-v8a") }
     }

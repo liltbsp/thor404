@@ -36,7 +36,10 @@ class BreakerUI : ModeUI() {
     private val LANES = arrayOf("KICK", "SNARE", "HAT", "BREAK", "FX")
 
     private fun laneColor(l: Int) = when (l) { 0 -> Pal.RED; 1 -> Pal.OR; 2 -> Pal.BLUE; 3 -> Pal.GREEN; else -> Pal.OR2 }
-    private fun classColor(c: Int) = when (c) { 0 -> Pal.RED; 1 -> Pal.OR; 2 -> Pal.BLUE; 3 -> Pal.TEXT2; else -> Pal.LINE }
+    private fun classColor(c: Int) = when (c) { 0 -> Pal.RED; 1 -> Pal.OR; 2 -> Pal.BLUE; 3 -> Pal.TEXT2; 5 -> OPEN_COL; else -> Pal.LINE }
+    private val OPEN_COL = 0xFF5AD2C8.toInt()
+    /** KIT slot -> the class colour of what it is. */
+    private fun slotColor(k: Int) = classColor(intArrayOf(0, 1, 2, 3, 0, 1, 2, 5)[k])
 
     private val player get() = Thor.engine.breaker
 
@@ -80,6 +83,17 @@ class BreakerUI : ModeUI() {
     }
 
     private fun openLoad() {
+        if (Breaker.kitMode) {
+            val opts = arrayOf("TAP A KIT SLOT TO CHOOSE ONE SOUND", "FILL KIT FROM THE BREAK'S MARKERS", "FILL KIT WITH THOR DRUMS", "BACK TO BREAK MODE")
+            wheel.show("KIT", opts, 0) { i ->
+                when (i) {
+                    1 -> if (Breaker.breakLoaded) { Breaker.kitFromBreak(); Thor.toast("KIT = YOUR MARKERS") } else Thor.toast("LOAD A BREAK FIRST")
+                    2 -> { fillThorKit(); Thor.toast("KIT = THOR DRUMS") }
+                    3 -> setKitMode(false)
+                }
+            }
+            return
+        }
         val names = ArrayList<String>()
         val acts = ArrayList<() -> Unit>()
         val cur = Thor.cursorPad
@@ -128,7 +142,8 @@ class BreakerUI : ModeUI() {
         for ((i, sl) in used.withIndex()) {
             val pad = Thor.pads[bank][i]
             Thor.markUndo(pad)
-            pad.assign(Sample(Breaker.sliceAudio(sl), Breaker.srcSr), "${"KSHG-"[Breaker.cls[sl]]}${sl + 1} " + Breaker.srcName.take(6), 1)
+            if (Breaker.kitMode) pad.assign(Sample(Breaker.sliceAudio(sl), Breaker.kitSr[sl]), "${Breaker.KIT_NAMES[sl]} " + Breaker.kitName[sl].take(8), 1)
+            else pad.assign(Sample(Breaker.sliceAudio(sl), Breaker.srcSr), "${Breaker.CLASS_LETTERS[Breaker.cls[sl]]}${sl + 1} " + Breaker.srcName.take(6), 1)
             pad.pitch = semis
         }
         val evs = ArrayList<Ev>()
@@ -179,13 +194,20 @@ class BreakerUI : ModeUI() {
         Common.status(g, "BRAKR")
         top.clear()
         val bpm = Thor.engine.bpm
-        // ---- the break
-        W.panel(g, 14f, 38f, 946f, 172f, "BREAK · ${g.fit(Breaker.srcName, 18)}",
-            if (Breaker.loaded) "${Breaker.bars} BARS · ${Breaker.slices} SLICES · ${Breaker.origBpm.roundToInt()} → ${bpm.roundToInt()} BPM" + (if (Breaker.repitch) " · %+.1f ST".format(Breaker.repitchSemis(bpm)) else " · KEEP PITCH") else "LOAD A BREAK")
+        // ---- the break (or the KIT)
+        val kitM = Breaker.kitMode
+        W.panel(g, 14f, 38f, 946f, 172f, if (kitM) "KIT · ${Breaker.kit.count { it != null }} SOUNDS" else "BREAK · ${g.fit(Breaker.srcName, 18)}")
+        if (!kitM) g.label(if (Breaker.loaded) "${Breaker.bars} BARS · ${Breaker.slices} SLICES · ${Breaker.origBpm.roundToInt()} → ${bpm.roundToInt()} BPM" + (if (Breaker.repitch) " · %+.1f ST".format(Breaker.repitchSemis(bpm)) else " · KEEP PITCH") + " · TAP A MARKER" else "LOAD A BREAK",
+            820f, 60f, 9f, Pal.DIM, Paint.Align.RIGHT)
+        else g.label("TAP A SLOT TO CHOOSE ITS SOUND", 820f, 60f, 9f, Pal.DIM, Paint.Align.RIGHT)
+        W.button(g, top, 830f, 44f, 884f, 66f, "BREAK", !kitM, { setKitMode(false) }, Pal.OR, 9.5f)
+        W.button(g, top, 888f, 44f, 940f, 66f, "KIT", kitM, { setKitMode(true) }, Pal.OR, 9.5f)
         val d = Breaker.src
         val cs = curStep()
         val playing = if (cs >= 0) Breaker.stepSlice[cs] else -1
-        if (d != null && Breaker.loaded) {
+        if (kitM) {
+            drawKit(g, playing)
+        } else if (d != null && Breaker.loaded) {
             buildPeaks()
             val n = Breaker.slices
             val mid = (WT + WB) / 2f
@@ -196,8 +218,8 @@ class BreakerUI : ModeUI() {
                 g.box(x0 + 0.5f, WB + 2f, x1 - 0.5f, WB + 8f, col, 2f)
                 if (k == playing) g.box(x0, WT - 4f, x1, WB, Pal.alpha(Pal.OR, 50), 3f)
                 g.line(x0, WT - 4f, x0, WB, Pal.alpha(col, 160), 1f)
-                if (x1 - x0 > 12f) g.label("KSHG·"[Breaker.cls[k]].toString(), (x0 + x1) / 2f, WT + 6f, 9f, col, Paint.Align.CENTER, true)
-                top.add(Ctl(x0, WT - 6f, x1, WB + 10f, tap = { Breaker.cycleClass(k); Thor.engine.preview(Breaker.sliceAudio(k)); Thor.toast("SLICE ${k + 1} = ${Breaker.CLASS_NAMES[Breaker.cls[k]]}") }))
+                if (x1 - x0 > 12f) g.label(Breaker.CLASS_LETTERS[Breaker.cls[k]].toString(), (x0 + x1) / 2f, WT + 6f, 9f, col, Paint.Align.CENTER, true)
+                top.add(Ctl(x0, WT, x1, WB + 10f, tap = { markSlice(k) }))
             }
             val h = (WB - WT) / 2f - 6f
             for (c in peaks.indices) {
@@ -269,6 +291,92 @@ class BreakerUI : ModeUI() {
 
     private fun ss(s: Int) = s
 
+    /** Tap a marker: hear the slice and say what it is. */
+    private val MARK_ORDER = intArrayOf(0, 1, 2, 5, 3, 4)
+    private fun markSlice(k: Int) {
+        Thor.engine.preview(Breaker.sliceAudio(k))
+        val names = MARK_ORDER.map { Breaker.CLASS_NAMES[it] }.toTypedArray()
+        wheel.show("SLICE ${k + 1} IS A…", names, MARK_ORDER.indexOf(Breaker.cls[k]).coerceAtLeast(0)) { i ->
+            Breaker.setClass(k, MARK_ORDER[i])
+            Thor.toast("SLICE ${k + 1} = ${Breaker.CLASS_NAMES[MARK_ORDER[i]]}")
+        }
+    }
+
+    private fun setKitMode(on: Boolean) {
+        if (Breaker.kitMode == on) return
+        Breaker.kitMode = on
+        if (on && Breaker.kit.all { it == null }) {
+            if (Breaker.breakLoaded) { Breaker.kitFromBreak(); Thor.toast("KIT MADE FROM YOUR MARKERS · TAP A SLOT TO CHANGE IT") }
+            else { fillThorKit(); Thor.toast("THOR DRUMS IN THE KIT · TAP A SLOT TO CHANGE IT") }
+        } else Thor.toast(if (on) "KIT MODE · YOUR SOUNDS" else "BREAK MODE · ${Breaker.srcName}")
+        Breaker.version++
+    }
+
+    private fun fillThorKit() {
+        val map = intArrayOf(0, 1, 2, 3, -1, -1, 5, 4)
+        for (k in 0 until 8) if (map[k] >= 0) Breaker.setKit(k, BreakKit.sound(map[k], Thor.sr), Thor.sr, BreakKit.SOUNDS[map[k]])
+    }
+
+    /** KIT: eight cards, one per sound (tap to choose it). */
+    private fun drawKit(g: Gfx, playing: Int) {
+        val cw = (WR - WL - 3 * 8f) / 4f
+        val ch = 42f
+        for (k in 0 until 8) {
+            val l = WL + (k % 4) * (cw + 8f)
+            val t = 70f + (k / 4) * (ch + 6f)
+            val r = l + cw
+            val b = t + ch
+            val col = slotColor(k)
+            val lit = k == playing
+            g.box(l, t, r, b, if (lit) Pal.alpha(col, 90) else Pal.RUB_D, 6f)
+            g.outline(l, t, r, b, if (Breaker.kit[k] != null) col else Pal.LINE, if (lit) 2f else 1f, 6f)
+            val dd = Breaker.kit[k]
+            if (dd != null && dd.isNotEmpty()) {
+                val wx0 = l + cw * 0.45f
+                val ww = cw * 0.52f
+                val mid = (t + b) / 2f
+                val cols = ww.toInt().coerceAtLeast(1)
+                for (c in 0 until cols step 2) {
+                    val a = (c.toLong() * dd.size / cols).toInt()
+                    val e = ((c + 2).toLong() * dd.size / cols).toInt().coerceAtMost(dd.size)
+                    var m = 0f
+                    for (i in a until e step 8) m = max(m, abs(dd[i]))
+                    g.line(wx0 + c, mid - m * 16f, wx0 + c, mid + m * 16f, Pal.alpha(col, 200), 1.5f)
+                }
+            }
+            g.label(Breaker.KIT_NAMES[k], l + 10f, t + 17f, 10.5f, col, bold = true)
+            g.label(g.fit(Breaker.kitName[k], 14), l + 10f, t + 34f, 9.5f, if (dd != null) Pal.TEXT else Pal.DIM)
+            top.add(Ctl(l, t, r, b, tap = { pickKitSound(k) }))
+        }
+    }
+
+    private fun pickKitSound(k: Int) {
+        Breaker.kit[k]?.let { Thor.engine.preview(it) }
+        val names = ArrayList<String>()
+        val acts = ArrayList<() -> Unit>()
+        names.add("CLEAR"); acts.add { Breaker.setKit(k, null, Thor.sr, "") }
+        for (i in BreakKit.SOUNDS.indices) { names.add(BreakKit.SOUNDS[i]); acts.add { Breaker.setKit(k, BreakKit.sound(i, Thor.sr), Thor.sr, BreakKit.SOUNDS[i]) } }
+        if (Breaker.breakLoaded) for (s in 0 until Breaker.slices) {
+            names.add("SLICE ${s + 1} · ${Breaker.CLASS_NAMES[Breaker.cls[s]]}")
+            acts.add { Breaker.setKit(k, Breaker.sliceAudioOf(s), Breaker.srcSr, "SLICE ${s + 1}") }
+        }
+        for (b in 0 until 10) for (p in 0 until Thor.PADS) {
+            val pad = Thor.pads[b][p]
+            val smp = pad.sample ?: continue
+            names.add("${pad.label} · ${pad.name}")
+            acts.add {
+                val a = pad.start.coerceIn(0, smp.data.size - 1)
+                val e = if (pad.end > a + 1 && pad.end <= smp.data.size) pad.end else smp.data.size
+                Breaker.setKit(k, smp.data.copyOfRange(a, e), smp.sr, "${pad.label} ${pad.name}")
+            }
+        }
+        wheel.show("${Breaker.KIT_NAMES[k]} SOUND", names.toTypedArray(), 0) { i ->
+            acts[i]()
+            Breaker.kit[k]?.let { Thor.engine.preview(it) }
+            Thor.toast("${Breaker.KIT_NAMES[k]} = ${Breaker.kitName[k]}")
+        }
+    }
+
     /** Tap a lane cell: put that lane's hit there, or tap again to change / clear it. */
     private fun laneTap(s: Int, lane: Int) {
         sel = s
@@ -276,7 +384,7 @@ class BreakerUI : ModeUI() {
         if (lane == 4) {
             st.fx = (st.fx + 1) % 5
         } else {
-            val cycle = when (lane) { 0 -> "Kk."; 1 -> "SGR."; 2 -> "Hh."; else -> "=." }
+            val cycle = when (lane) { 0 -> "Kk."; 1 -> "SGR."; 2 -> "HhO."; else -> "=." }
             val i = cycle.indexOf(st.tok)
             st.tok = if (i < 0) cycle[0] else cycle[(i + 1) % cycle.length]
         }
@@ -385,7 +493,7 @@ class BreakerUI : ModeUI() {
         g.label("tap a knob to reset it · BPM sets the project tempo", 270f, 530f, 10f, Pal.DIM, Paint.Align.CENTER)
     }
 
-    private val TOKENS = "KkSsGHh=RTZrud~.-"
+    private val TOKENS = "KkSsGHhO=RTZrud~.-"
 
     private fun drawStep(g: Gfx) {
         val st = Breaker.seq[sel]
@@ -394,7 +502,7 @@ class BreakerUI : ModeUI() {
         g.pixel("STEP ${sel + 1}", 120f, 94f, 24f, Pal.OR)
         g.label("BAR ${sel / 16 + 1} · BEAT ${(sel % 16) / 4 + 1}.${sel % 4 + 1}", 460f, 90f, 11f, Pal.TEXT2, Paint.Align.RIGHT, true)
         W.button(g, bot, 476f, 62f, 526f, 104f, ">", false, { sel = (sel + 1) % Breaker.N })
-        val names = arrayOf("KICK", "KICK 2", "SNARE", "SNARE 2", "GHOST", "HAT", "HAT 2", "BREAK", "ROLL", "ROLL 3", "ROLL 4", "REV SN", "SN UP", "SN DOWN", "AGAIN", "RING", "CUT")
+        val names = arrayOf("KICK", "KICK 2", "SNARE", "SNARE 2", "GHOST", "HAT", "HAT 2", "OPEN HAT", "BREAK", "ROLL", "ROLL 3", "ROLL 4", "REV SN", "SN UP", "SN DOWN", "AGAIN", "RING", "CUT")
         val cols = 6
         val bw = (512f - (cols - 1) * 6f) / cols
         for (i in TOKENS.indices) {

@@ -2,6 +2,17 @@
 
 An SP-404-style sampler for the AYN Thor. Pads go on the bottom touchscreen, the editor goes on the top screen, and every stick, trigger and button does something.
 
+## New in v0.8.12
+
+**BRAKR KIT mode: chop your own sounds.** Switch BRAKR from BREAK to KIT (top-right of the top screen) and there's no break to slice. Instead you get eight slots: KICK, SNARE, HAT, GHOST, KICK 2, SNARE 2, HAT 2 and OPEN HAT.
+
+- **Choosing sounds:** tap a slot to pick its sound from any pad, a slice of the loaded break, or the built-in Thor drums.
+- **Arranging the chop:** you arrange it with all the same tools: the 80 patterns, PATTERN and FX, the lanes, the STEP tab, the performance pads, SOUND, TO PAD and TO KIT.
+- **Empty slots:** KICK 2, SNARE 2 and HAT 2 fall back to the main sound, OPEN HAT falls back to HAT, and GHOST falls back to a quiet SNARE.
+- **First switch to KIT:** the kit is filled from the markers you set on the break. If no break is loaded, it's filled with Thor drums.
+
+**Set what every marker is.** In BREAK mode, tap any marker on the break to hear it and choose what it is: KICK, SNARE, HAT, OPEN HAT, GHOST or NOT A HIT. **OPEN HAT** is a new sound type in its own right: it shows on the HAT lane as O and is on the STEP tab, and PATTERN can drop it in.
+
 ## New in v0.8.11
 
 **VSTS tab.** The menu has a new **VSTS** tile that holds every instrument: NOVA SYNTH, HI-SCORE, FORECAST, BRAKR and DIG. They're also in the page drawer, marked VST.

@@ -24,7 +24,13 @@ class BStep(var tok: Char = '.', var pitch: Int = 0, var gate: Float = 1f, var r
  */
 object Breaker {
     const val N = 32
-    val CLASS_NAMES = arrayOf("KICK", "SNARE", "HAT", "GHOST", "TAIL")
+    /** What a slice is. 4 = not a hit (a tail), 5 = open hat. */
+    val CLASS_NAMES = arrayOf("KICK", "SNARE", "HAT", "GHOST", "NOT A HIT", "OPEN HAT")
+    const val CLASS_LETTERS = "KSHG·O"
+    /** KIT mode slots (same order as the roles): your own one-shots instead of a break. */
+    val KIT_NAMES = arrayOf("KICK", "SNARE", "HAT", "GHOST", "KICK 2", "SNARE 2", "HAT 2", "OPEN HAT")
+    /** The groove '=' and slice numbers follow in KIT mode (there's no break to read them from). */
+    private const val KIT_GROOVE = "KHHHSHHGHHKHSHHOKHHHSHHGHKHHSHGO"
     val FX_NAMES = arrayOf("", "STUT", "REV", "STRETCH", "STOP")
 
     @Volatile var src: FloatArray? = null
@@ -37,8 +43,13 @@ object Breaker {
     var strength = FloatArray(0)
     var lowR = FloatArray(0)
     var highR = FloatArray(0)
-    /** Slice used for each role: K S H G k s h. */
-    val role = IntArray(7)
+    /** Slice used for each role: K S H G k s h O. */
+    val role = IntArray(8)
+    // ---- KIT mode
+    @Volatile var kitMode = false
+    val kit = arrayOfNulls<FloatArray>(8)
+    val kitSr = IntArray(8) { 44100 }
+    val kitName = Array(8) { "EMPTY" }
     val seq = Array(N) { BStep() }
     var genre = 0
     var patIdx = 0
@@ -56,7 +67,33 @@ object Breaker {
     /** Slice playing at each output step (for the display). */
     val stepSlice = IntArray(N) { -1 }
 
-    val loaded: Boolean get() = src != null && starts.isNotEmpty()
+    val loaded: Boolean get() = if (kitMode) kit.any { it != null } else src != null && starts.isNotEmpty()
+    val breakLoaded: Boolean get() = src != null && starts.isNotEmpty()
+
+    fun setKit(slot: Int, d: FloatArray?, sr: Int, name: String) {
+        kit[slot] = d; kitSr[slot] = sr; kitName[slot] = if (d == null) "EMPTY" else name
+        version++
+    }
+
+    /** KIT from the break: each role's slice becomes that slot's sound. */
+    fun kitFromBreak() {
+        if (!breakLoaded) return
+        // 2nd sounds, ghost and open hat only get their own slot when the break really has one
+        val base = intArrayOf(0, 1, 2, 1, 0, 1, 2, 2)
+        for (k in 0 until 8) {
+            if (k >= 3 && role[k] == role[base[k]]) setKit(k, null, srcSr, "")
+            else setKit(k, sliceAudioOf(role[k]), srcSr, "SLICE ${role[k] + 1}")
+        }
+    }
+
+    /** Slot that actually sounds for [k] (2nd sounds and the open hat fall back to the main ones). */
+    fun kitSlot(k: Int): Int = when {
+        kit[k] != null -> k
+        k == 4 || k == 5 || k == 6 -> if (kit[k - 4] != null) k - 4 else -1
+        k == 3 -> if (kit[1] != null) 1 else -1
+        k == 7 -> if (kit[2] != null) 2 else -1
+        else -> -1
+    }
     val slices: Int get() = starts.size
 
     fun pattern(): BreakPatterns.Pat = BreakPatterns.of(genre).let { it[patIdx.coerceIn(0, it.size - 1)] }
@@ -204,6 +241,7 @@ object Breaker {
         val ss = ranked(1, intArrayOf(4, 12))
         val hs = ranked(2, intArrayOf(2, 6, 10, 14))
         val gs = ranked(3, intArrayOf())
+        val os = ranked(5, intArrayOf(14, 6))
         role[0] = ks.firstOrNull() ?: 0
         role[1] = ss.firstOrNull() ?: (4 % n)
         role[2] = hs.firstOrNull() ?: (2 % n)
@@ -211,12 +249,16 @@ object Breaker {
         role[4] = ks.getOrNull(1) ?: role[0]
         role[5] = ss.getOrNull(1) ?: role[1]
         role[6] = hs.getOrNull(1) ?: role[2]
+        role[7] = os.firstOrNull() ?: role[2]
     }
 
     /** Tap a slice to say what it really is. */
-    fun cycleClass(slice: Int) {
+    fun cycleClass(slice: Int) = setClass(slice, (cls.getOrElse(slice) { 0 } + 1) % CLASS_NAMES.size)
+
+    /** Say what a slice really is: KICK, SNARE, HAT, GHOST, NOT A HIT or OPEN HAT. */
+    fun setClass(slice: Int, c: Int) {
         if (slice !in cls.indices) return
-        cls[slice] = (cls[slice] + 1) % 5
+        cls[slice] = c.coerceIn(0, CLASS_NAMES.size - 1)
         pickRoles()
         version++
     }
@@ -255,7 +297,7 @@ object Breaker {
                     'K' -> if (rnd.nextBoolean()) 'k' else '='
                     'S' -> arrayOf('G', 's', 'R', 'u', 'd')[rnd.nextInt(5)]
                     'G' -> if (rnd.nextBoolean()) 'S' else '.'
-                    '.' -> arrayOf('G', 'H', '=', 'k')[rnd.nextInt(4)]
+                    '.' -> arrayOf('G', 'H', '=', 'k', 'O')[rnd.nextInt(5)]
                     '=' -> arrayOf('K', 'S', 'G', 'H')[rnd.nextInt(4)]
                     else -> s.tok
                 }
@@ -295,9 +337,11 @@ object Breaker {
     private class Hit(val slice: Int, val gain: Float, val rev: Boolean, val pitch: Int, val hits: Int)
 
     private fun resolve(i: Int, tok: Char, last: Hit?): Hit? {
+        if (kitMode) return resolveKit(i, tok, last)
         val n = starts.size
         if (n == 0) return null
         return when (tok) {
+            'O' -> Hit(role[7], 0.9f, false, 0, 1)
             'K' -> Hit(role[0], 1f, false, 0, 1)
             'k' -> Hit(role[4], 0.9f, false, 0, 1)
             'S' -> Hit(role[1], 1f, false, 0, 1)
@@ -319,18 +363,43 @@ object Breaker {
         }
     }
 
+    private fun roleOf(c: Char) = when (c) { 'K' -> 0; 'S' -> 1; 'H' -> 2; 'G' -> 3; 'O' -> 7; else -> 2 }
+
+    /** KIT mode: tokens pick your sounds (slot index stands in for the slice). */
+    private fun resolveKit(i: Int, tok: Char, last: Hit?): Hit? {
+        fun h(role: Int, gain: Float, rev: Boolean = false, pitch: Int = 0, hits: Int = 1): Hit? {
+            val k = kitSlot(role)
+            if (k < 0) return null
+            val g = if (role == 3 && k == 1) 0.42f else gain
+            return Hit(k, g, rev, pitch, hits)
+        }
+        return when (tok) {
+            'K' -> h(0, 1f); 'k' -> h(4, 0.9f); 'S' -> h(1, 1f); 's' -> h(5, 0.95f); 'G' -> h(3, 0.8f)
+            'H' -> h(2, 0.9f); 'h' -> h(6, 0.85f); 'O' -> h(7, 0.9f)
+            '=' -> h(roleOf(KIT_GROOVE[i % N]), 1f)
+            in '0'..'9' -> h(roleOf(KIT_GROOVE[tok - '0']), 1f)
+            in 'A'..'F' -> h(roleOf(KIT_GROOVE[tok - 'A' + 10]), 1f)
+            'R' -> h(1, 0.95f, hits = 2); 'T' -> h(1, 0.9f, hits = 3); 'Z' -> h(1, 0.88f, hits = 4)
+            'r' -> h(1, 1f, rev = true); 'u' -> h(1, 0.95f, pitch = 5); 'd' -> h(1, 0.95f, pitch = -5)
+            '~' -> last
+            else -> null
+        }
+    }
+
     /** Pitch (semitones) the break is played at for [bpm]. */
     fun repitchSemis(bpm: Float): Float =
-        (if (repitch && origBpm > 1f) 12f * (ln(bpm / origBpm) / ln(2f)) else 0f) + pitch
+        (if (!kitMode && repitch && origBpm > 1f) 12f * (ln(bpm / origBpm) / ln(2f)) else 0f) + pitch
 
     /** The chopped loop at [bpm], [sr] (dry: the whole-break FX run live in the player or on bounce). */
     fun render(sr: Int, bpm: Float): FloatArray {
-        val d = src ?: return FloatArray(0)
+        val brk = src
+        if (!kitMode && brk == null) return FloatArray(0)
         val sps = sr * 60.0 / bpm / 4.0
         val total = (N * sps).toInt()
         val out = FloatArray(total)
-        if (starts.isEmpty()) return out
-        val base = srcSr.toDouble() / sr * (if (repitch && origBpm > 1f) bpm / origBpm.toDouble() else 1.0) * 2.0.pow(pitch / 12.0)
+        if (!kitMode && starts.isEmpty()) return out
+        val base = if (kitMode) 2.0.pow(pitch / 12.0)
+            else srcSr.toDouble() / sr * (if (repitch && origBpm > 1f) bpm / origBpm.toDouble() else 1.0) * 2.0.pow(pitch / 12.0)
         var last: Hit? = null
         java.util.Arrays.fill(stepSlice, -1)
         var ringing = -1
@@ -358,11 +427,15 @@ object Breaker {
                 3 -> rate *= 0.5
                 4 -> rateEnd = 0.0
             }
+            // KIT: each slot is its own one-shot, played from its start
+            val d = if (kitMode) kit[h.slice] ?: continue else brk!!
+            val from = if (kitMode) 0 else starts[h.slice]
+            if (kitMode) rate *= kitSr[h.slice].toDouble() / sr
             for (k in 0 until hits) {
                 val s0 = t0 + k * hitLen
                 if (s0 >= t0 + dur) break
                 val len = if (k == hits - 1) t0 + dur - s0 else min(hitLen, t0 + dur - s0)
-                mix(out, d, s0.toInt(), len.toInt(), starts[h.slice], rate, rateEnd, h.gain, rev)
+                mix(out, d, s0.toInt(), len.toInt(), from, rate, rateEnd, h.gain, rev)
             }
         }
         return out
@@ -410,8 +483,16 @@ object Breaker {
         return l
     }
 
+    /** A break slice as a one-shot, whatever mode BRAKR is in (for filling KIT slots). */
+    fun sliceAudioOf(k: Int): FloatArray {
+        val was = kitMode
+        kitMode = false
+        try { return sliceAudio(k) } finally { kitMode = was }
+    }
+
     /** One slice as its own sample (for TO KIT): from its hit to the next slice. */
     fun sliceAudio(k: Int): FloatArray {
+        if (kitMode) return kit.getOrNull(k)?.copyOf() ?: FloatArray(0)
         val d = src ?: return FloatArray(0)
         val a = starts[k]
         val b = if (k + 1 < starts.size) starts[k + 1] else d.size
@@ -647,6 +728,25 @@ object BreakKit {
         for (x in res) pk = max(pk, abs(x))
         if (pk > 0f) for (k in res.indices) res[k] *= 0.9f / pk
         return res
+    }
+
+    /** Single drum sounds for KIT slots. */
+    val SOUNDS = arrayOf("THOR KICK", "THOR SNARE", "THOR HAT", "THOR GHOST", "THOR OPEN HAT", "THOR RIDE")
+
+    fun sound(i: Int, sr: Int): FloatArray {
+        val rnd = java.util.Random(77L + i)
+        val raw = when (i) {
+            0 -> kick(sr, rnd)
+            1 -> snare(sr, rnd, 0.22f)
+            2 -> hat(sr, rnd, 0.06f)
+            3 -> snare(sr, rnd, 0.1f)
+            4 -> hat(sr, rnd, 0.35f)
+            else -> ride(sr, rnd)
+        }
+        var pk = 0f
+        for (x in raw) pk = max(pk, abs(x))
+        if (pk > 0f) for (k in raw.indices) raw[k] *= (if (i == 3) 0.45f else 0.9f) / pk
+        return raw
     }
 
     private fun kick(sr: Int, rnd: java.util.Random): FloatArray {
