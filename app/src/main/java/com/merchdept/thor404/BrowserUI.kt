@@ -12,7 +12,11 @@ class BrowserUI : ModeUI() {
     private val footerMain = arrayOf("CHOP", "PACK>", "SAVE BK", "SAVE PJ", "UNDO", "SWAP", "CLOSE")
     // on the PROJECTS tab the first button starts a new project
     private val footerProj = arrayOf("NEW PJ", "PACK>", "SAVE BK", "SAVE PJ", "UNDO", "SWAP", "CLOSE")
-    private val footer: Array<String> get() = if (Browser.tab == 2) footerProj else footerMain
+    private val footer: Array<String> get() = when {
+        Browser.pick != null -> arrayOf(Browser.pickLabel, "PACK>", "SAVE BK", "SAVE PJ", "UNDO", "SWAP", "CLOSE")
+        Browser.tab == 2 -> footerProj
+        else -> footerMain
+    }
     private var scrollNext = 0L
 
     override val ownsSticks: Boolean get() = true
@@ -30,8 +34,8 @@ class BrowserUI : ModeUI() {
     override fun drawTop(g: Gfx, now: Long) {
         g.rect(0f, 0f, 960f, 30f, Pal.BAR)
         g.label("THOR-404", 14f, 20f, 15f, Pal.OR, bold = true)
-        g.label("FILES", 112f, 20f, 13f, Pal.TEXT, bold = true)
-        g.label(g.fit(Browser.location(), 64), 176f, 20f, 12f, Pal.TEXT2)
+        g.label(if (Browser.pick != null) "FILES · PICK FOR BRAKR" else "FILES", 112f, 20f, 13f, if (Browser.pick != null) Pal.OR else Pal.TEXT, bold = true)
+        g.label(g.fit(Browser.location(), if (Browser.pick != null) 44 else 64), if (Browser.pick != null) 330f else 176f, 20f, 12f, Pal.TEXT2)
         val busy = if (Browser.busy.isNotEmpty()) Browser.busy else Thor.busy
         if (busy.isNotEmpty()) g.label(busy, 946f, 20f, 12f, Pal.OR, Paint.Align.RIGHT, true)
 
@@ -156,7 +160,7 @@ class BrowserUI : ModeUI() {
             return
         }
         when (Common.footerHit(x, y, footer.size)) {
-            0 -> if (Browser.tab == 2) Project.askNew() else Browser.chopSelected()
+            0 -> if (Browser.pick != null) Browser.pickSelected() else if (Browser.tab == 2) Project.askNew() else Browser.chopSelected()
             1 -> Browser.loadFolderToBank()
             2 -> Browser.saveBankAsPack()
             3 -> Browser.saveProject()

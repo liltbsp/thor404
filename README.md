@@ -2,6 +2,21 @@
 
 An SP-404-style sampler for the AYN Thor. Pads go on the bottom touchscreen, the editor goes on the top screen, and every stick, trigger and button does something.
 
+## New in v0.8.13
+
+**BRAKR rebuilt around your break.**
+
+- **Load any break file.** LOAD › BROWSE FILES opens the file browser, and TO BRAKR (or X) loads any WAV or MP3 straight in. Silence before the first hit is trimmed. Pads and the starter breaks still load too.
+- **Counted the jungle way.** BRAKR counts the bars so the break's snares land on beats 2 and 4. Then it speeds the break up to your tempo, so a 136 BPM break goes up about 4 semitones at 170. KEEP PITCH (SOUND tab) holds the original pitch instead.
+- **New patterns: real edits of your break.** All 80 patterns (22 jungle, 21 intelligent, 22 DnB, 15 breakcore) are now cut from the break's own slices, so its ghost notes, hats and swing come through:
+  - beat flips and three-eighth cuts;
+  - snare pushes and half-time rolls;
+  - reversed snares and pitched fills.
+
+  Where a pattern asks for a kick or a snare, it uses the break's own hit nearest that spot. PATTERN with AMOUNT now re-cuts whole beats (swaps, eighth repeats, stutters, ghosts, pitch, fills) instead of swapping in single sounds.
+- **Seamless joins.** Slices crossfade into each other, so the straight pattern plays your break back exactly. The old click and dip at every 16th are gone.
+- **Edit any step's slice.** The lanes show each slice of the break by what it is (kick, snare or hat), with its number. The STEP tab has a SLICE knob for choosing which slice plays on that step.
+
 ## New in v0.8.12
 
 **BRAKR KIT mode: chop your own sounds.** Switch BRAKR from BREAK to KIT (top-right of the top screen) and there's no break to slice. Instead you get eight slots: KICK, SNARE, HAT, GHOST, KICK 2, SNARE 2, HAT 2 and OPEN HAT.

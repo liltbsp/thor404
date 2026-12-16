@@ -13,9 +13,11 @@ import kotlin.math.sqrt
 import kotlin.math.tanh
 
 /** One sequencer step of a BRAKR chop. */
-class BStep(var tok: Char = '.', var pitch: Int = 0, var gate: Float = 1f, var rev: Boolean = false, var stut: Int = 1, var fx: Int = 0) {
-    fun copy() = BStep(tok, pitch, gate, rev, stut, fx)
-    fun set(o: BStep) { tok = o.tok; pitch = o.pitch; gate = o.gate; rev = o.rev; stut = o.stut; fx = o.fx }
+class BStep(var tok: Char = '.', var pitch: Int = 0, var gate: Float = 1f, var rev: Boolean = false, var stut: Int = 1, var fx: Int = 0,
+            /** For tok '#': which slice of the break plays here. */
+            var pos: Int = -1) {
+    fun copy() = BStep(tok, pitch, gate, rev, stut, fx, pos)
+    fun set(o: BStep) { tok = o.tok; pitch = o.pitch; gate = o.gate; rev = o.rev; stut = o.stut; fx = o.fx; pos = o.pos }
 }
 
 /**
@@ -100,27 +102,69 @@ object Breaker {
 
     // ---------------------------------------------------------------- loading + analysis
 
-    fun load(d: FloatArray, sr: Int, name: String) {
+    /** Load a break. Silence before the first hit is trimmed; [targetBpm] picks how it's counted. */
+    fun load(d0: FloatArray, sr: Int, name: String, targetBpm: Float = 170f) {
+        val d = trimLead(d0)
         src = d
         srcSr = sr
         srcName = name
-        bars = guessBars(d.size / sr.toFloat())
+        kitMode = false
+        bars = chooseBars(d.size / sr.toFloat(), targetBpm)
         analyze()
         if (seq.all { it.tok == '.' }) applyPattern(pattern())
         version++
     }
 
-    /** Bars that give a believable break tempo (most breaks are 80-140 BPM before speeding up). */
-    fun guessBars(seconds: Float): Int {
-        for (b in intArrayOf(2, 1, 4, 8)) {
+    /** Drop silence before the first hit (loops cut from records often start a little early). */
+    fun trimLead(d: FloatArray): FloatArray {
+        var pk = 0f
+        for (x in d) pk = max(pk, abs(x))
+        if (pk <= 0f) return d
+        val th = pk * 0.03f
+        var i = 0
+        while (i < d.size && abs(d[i]) < th) i++
+        val start = (i - 32).coerceAtLeast(0)
+        return if (start > 64 && d.size - start > 1000) d.copyOfRange(start, d.size) else d
+    }
+
+    /**
+     * How many bars the break is: the count that needs the least speed-up / slow-down to reach
+     * [targetBpm] (a 92 BPM funk break counts as 4 bars at 184, so at 170 it only drops 1.4 semitones).
+     */
+    fun guessBars(seconds: Float, targetBpm: Float = 170f): Int {
+        var best = 2
+        var bestCost = Float.MAX_VALUE
+        for (b in intArrayOf(1, 2, 4, 8)) {
             val bpm = 60f * b * 4 / seconds
-            if (bpm in 78f..142f) return b
+            if (bpm !in 60f..230f) continue
+            val cost = abs(ln(targetBpm / bpm)) + (if (b == 2) 0f else 0.02f)
+            if (cost < bestCost) { bestCost = cost; best = b }
         }
-        for (b in intArrayOf(2, 1, 4, 8)) {
+        return best
+    }
+
+    /**
+     * Count the bars so the break's snares land on the backbeat (steps 5 and 13 of each bar), the way jungle
+     * edits expect; among counts that do, the one that needs the least pitch change wins.
+     */
+    fun chooseBars(seconds: Float, targetBpm: Float): Int {
+        var best = guessBars(seconds, targetBpm)
+        var bestScore = -1e9f
+        for (b in intArrayOf(1, 2, 4, 8)) {
             val bpm = 60f * b * 4 / seconds
-            if (bpm in 60f..200f) return b
+            if (bpm !in 60f..230f) continue
+            bars = b
+            analyze()
+            var back = 0f
+            var off = 0f
+            for (k in cls.indices) {
+                if (cls[k] != 1) continue
+                when (k % 16) { 3, 4, 5, 11, 12, 13 -> back += strength[k]; 7, 8, 9, 15, 0, 1 -> off += strength[k] }
+            }
+            val score = (back - off) / max(1e-3f, back + off) - abs(ln(targetBpm / bpm)) * 0.15f
+            if (score > bestScore) { bestScore = score; best = b }
         }
-        return 2
+        return best
     }
 
     fun changeBars(b: Int) {
@@ -266,7 +310,10 @@ object Breaker {
     // ---------------------------------------------------------------- patterns
 
     fun applyPattern(p: BreakPatterns.Pat) {
-        for (i in 0 until N) { seq[i].set(BStep(p.steps[i])) }
+        for (i in 0 until N) {
+            seq[i].set(p.steps[i])
+            if (p.pitch != 0 && seq[i].tok != '.' && seq[i].tok != '-') seq[i].pitch += p.pitch
+        }
         version++
     }
 
@@ -287,30 +334,31 @@ object Breaker {
         mutate(rnd, amount)
     }
 
+    /** AMOUNT edits on top of a pattern: beat swaps, eighth repeats, stutters, ghosts, reverses, pitch, fills. */
     fun mutate(rnd: java.util.Random, a: Float) {
         if (a <= 0.01f) return
         val wild = genre == 3
-        for (i in 0 until N) {
-            val s = seq[i]
-            if (rnd.nextFloat() < a * 0.22f) {
-                s.tok = when (s.tok) {
-                    'K' -> if (rnd.nextBoolean()) 'k' else '='
-                    'S' -> arrayOf('G', 's', 'R', 'u', 'd')[rnd.nextInt(5)]
-                    'G' -> if (rnd.nextBoolean()) 'S' else '.'
-                    '.' -> arrayOf('G', 'H', '=', 'k', 'O')[rnd.nextInt(5)]
-                    '=' -> arrayOf('K', 'S', 'G', 'H')[rnd.nextInt(4)]
-                    else -> s.tok
+        for (b in 0 until 8) {
+            if (rnd.nextFloat() >= a * 0.35f) continue
+            val base = b * 4
+            when (rnd.nextInt(if (wild) 7 else 5)) {
+                0 -> { // borrow the same beat from the other bar (or two beats away)
+                    val from = ((b + if (rnd.nextBoolean()) 4 else 2) % 8) * 4
+                    for (k in 0 until 4) seq[base + k].set(BStep('#', pos = from + k))
                 }
+                1 -> { seq[base + 2].set(seq[base].copy()); seq[base + 3].set(seq[base + 1].copy()) } // eighth repeat
+                2 -> seq[base + 3].stut = 2 // 16th stutter into the next beat
+                3 -> seq[base + 2].set(BStep('G')) // ghost on the "and"
+                4 -> seq[base + 3].set(BStep(if (b % 2 == 1) 'S' else 'K')) // push
+                5 -> { val c = (0 until 4).map { seq[base + it].copy() }; for (k in 0 until 4) { seq[base + k].set(c[3 - k]); seq[base + k].rev = !seq[base + k].rev } }
+                else -> { val up = intArrayOf(5, 7, 12)[rnd.nextInt(3)]; for (k in 0 until 4) seq[base + k].pitch += up }
             }
-            if (s.tok in "SsGRTZud" && rnd.nextFloat() < a * 0.12f) s.pitch = (rnd.nextInt(11) - 5)
-            if (rnd.nextFloat() < a * (if (wild) 0.15f else 0.05f)) s.rev = true
-            if (rnd.nextFloat() < a * (if (wild) 0.2f else 0.06f)) s.stut = 2 + rnd.nextInt(if (wild) 3 else 1)
         }
-        // end-of-phrase fill
         if (rnd.nextFloat() < a) {
-            val fills = if (wild) arrayOf("ZZZZ", "TTZZ", "rrZZ", "uudd") else arrayOf("S.RR", "SSRR", "GSRT", "RRTT", "S.Su")
-            val f = fills[rnd.nextInt(fills.size)]
-            for (k in 0 until 4) seq[N - 4 + k].tok = f[k]
+            val fills = if (wild) arrayOf("S*4 S^5*4 S^7*4 S^12*4", "28< 29< 30< 31<", "S*3 S*3 S*4 S*4", "28*4 28v5*4 28v7*4 28v12*4")
+                else arrayOf("S S S*2 S*2", "S*2 S*2 S*4 S*4", "28 28*2 28*4 28*4", "S . S^3*2 S^5*4", "G S G S*2", "28 29 S*2 S*4")
+            val f = BreakPatterns.parse(fills[rnd.nextInt(fills.size)])
+            for (k in 0 until 4) seq[N - 4 + k].set(f[k])
         }
         version++
     }
@@ -340,27 +388,42 @@ object Breaker {
         if (kitMode) return resolveKit(i, tok, last)
         val n = starts.size
         if (n == 0) return null
+        val st = seq.getOrNull(i)
+        fun near(classes: IntArray, rank: Int = 0): Int? = nearest(classes, i, rank)
+        val kick = intArrayOf(0); val snare = intArrayOf(1); val hat = intArrayOf(2); val open = intArrayOf(5)
+        fun sn() = near(snare) ?: role[1]
         return when (tok) {
-            'O' -> Hit(role[7], 0.9f, false, 0, 1)
-            'K' -> Hit(role[0], 1f, false, 0, 1)
-            'k' -> Hit(role[4], 0.9f, false, 0, 1)
-            'S' -> Hit(role[1], 1f, false, 0, 1)
-            's' -> Hit(role[5], 0.95f, false, 0, 1)
-            'G' -> Hit(role[3], if (role[3] == role[1]) 0.42f else 0.8f, false, 0, 1)
-            'H' -> Hit(role[2], 0.9f, false, 0, 1)
-            'h' -> Hit(role[6], 0.85f, false, 0, 1)
+            '#' -> Hit(((st?.pos ?: i) % n + n) % n, 1f, false, 0, 1)
+            'K' -> Hit(near(kick) ?: role[0], 1f, false, 0, 1)
+            'k' -> Hit(near(kick, 1) ?: near(kick) ?: role[0], 0.9f, false, 0, 1)
+            'S' -> Hit(sn(), 1f, false, 0, 1)
+            's' -> Hit(near(snare, 1) ?: sn(), 0.95f, false, 0, 1)
+            'G' -> near(intArrayOf(3))?.let { Hit(it, 0.85f, false, 0, 1) } ?: Hit(sn(), 0.42f, false, 0, 1)
+            'H' -> Hit(near(hat) ?: near(open) ?: role[2], 0.9f, false, 0, 1)
+            'h' -> Hit(near(hat, 1) ?: near(hat) ?: role[6], 0.85f, false, 0, 1)
+            'O' -> Hit(near(open) ?: near(hat) ?: role[7], 0.9f, false, 0, 1)
             '=' -> Hit(i % n, 1f, false, 0, 1)
             in '0'..'9' -> Hit((tok - '0') % n, 1f, false, 0, 1)
             in 'A'..'F' -> Hit((tok - 'A' + 10) % n, 1f, false, 0, 1)
-            'R' -> Hit(role[1], 0.95f, false, 0, 2)
-            'T' -> Hit(role[1], 0.9f, false, 0, 3)
-            'Z' -> Hit(role[1], 0.88f, false, 0, 4)
-            'r' -> Hit(role[1], 1f, true, 0, 1)
-            'u' -> Hit(role[1], 0.95f, false, 5, 1)
-            'd' -> Hit(role[1], 0.95f, false, -5, 1)
+            'R' -> Hit(sn(), 0.95f, false, 0, 2)
+            'T' -> Hit(sn(), 0.9f, false, 0, 3)
+            'Z' -> Hit(sn(), 0.88f, false, 0, 4)
+            'r' -> Hit(sn(), 1f, true, 0, 1)
+            'u' -> Hit(sn(), 0.95f, false, 5, 1)
+            'd' -> Hit(sn(), 0.95f, false, -5, 1)
             '~' -> last
             else -> null
         }
+    }
+
+    /** The break's slice of one of [classes] nearest step [i] (same spot in the bar first), [rank] 0 = nearest. */
+    private fun nearest(classes: IntArray, i: Int, rank: Int): Int? {
+        val n = starts.size
+        val pi = i % 16
+        val c = (0 until n).filter { cls[it] in classes }
+        if (c.isEmpty()) return null
+        val sorted = c.sortedWith(compareBy<Int>({ val d = abs(it % 16 - pi); min(d, 16 - d) }, { abs(it - i % n) }, { -strength[it] }))
+        return sorted.getOrNull(rank)
     }
 
     private fun roleOf(c: Char) = when (c) { 'K' -> 0; 'S' -> 1; 'H' -> 2; 'G' -> 3; 'O' -> 7; else -> 2 }
@@ -377,6 +440,7 @@ object Breaker {
             'K' -> h(0, 1f); 'k' -> h(4, 0.9f); 'S' -> h(1, 1f); 's' -> h(5, 0.95f); 'G' -> h(3, 0.8f)
             'H' -> h(2, 0.9f); 'h' -> h(6, 0.85f); 'O' -> h(7, 0.9f)
             '=' -> h(roleOf(KIT_GROOVE[i % N]), 1f)
+            '#' -> h(roleOf(KIT_GROOVE[((seq.getOrNull(i)?.pos ?: i) % N + N) % N]), 1f)
             in '0'..'9' -> h(roleOf(KIT_GROOVE[tok - '0']), 1f)
             in 'A'..'F' -> h(roleOf(KIT_GROOVE[tok - 'A' + 10]), 1f)
             'R' -> h(1, 0.95f, hits = 2); 'T' -> h(1, 0.9f, hits = 3); 'Z' -> h(1, 0.88f, hits = 4)
@@ -403,6 +467,7 @@ object Breaker {
         var last: Hit? = null
         java.util.Arrays.fill(stepSlice, -1)
         var ringing = -1
+        val events = ArrayList<Ev>()
         for (i in 0 until N) {
             val st = seq[i]
             if (st.tok == '.') { stepSlice[i] = ringing; continue }
@@ -429,36 +494,56 @@ object Breaker {
             }
             // KIT: each slot is its own one-shot, played from its start
             val d = if (kitMode) kit[h.slice] ?: continue else brk!!
-            val from = if (kitMode) 0 else starts[h.slice]
             if (kitMode) rate *= kitSr[h.slice].toDouble() / sr
+            // a slice plays from its grid spot, or from its hit if that comes a little early (pushed notes stay pushed)
+            val hit = if (kitMode) 0 else starts[h.slice]
+            val grid = if (kitMode) 0 else (h.slice.toLong() * d.size / max(1, starts.size)).toInt()
+            val from0 = if (kitMode || rev) hit else min(hit, grid)
+            val early = if (kitMode || rev) 0.0 else (grid - from0) / rate
             for (k in 0 until hits) {
                 val s0 = t0 + k * hitLen
                 if (s0 >= t0 + dur) break
-                val len = if (k == hits - 1) t0 + dur - s0 else min(hitLen, t0 + dur - s0)
-                mix(out, d, s0.toInt(), len.toInt(), from, rate, rateEnd, h.gain, rev)
+                val maxLen = if (k == hits - 1) t0 + dur - s0 else min(hitLen, t0 + dur - s0)
+                // rolls retrigger the hit itself; a single hit keeps the break's timing
+                if (k == 0 && hits == 1) events.add(Ev(s0 - early, from0, maxLen + early, rate, rateEnd, h.gain, rev, d))
+                else events.add(Ev(s0, hit, maxLen, rate, rateEnd, h.gain, rev, d))
             }
+        }
+        // each hit runs until the next one starts (or its gate ends), with a short crossfade between them
+        events.sortBy { it.at }
+        for ((i, e) in events.withIndex()) {
+            val next = events.getOrNull(i + 1)?.at ?: total.toDouble()
+            val len = min(e.maxLen, next - e.at)
+            if (len >= 1.0) mix(out, e.d, e.at.toInt(), len.toInt(), e.from, e.rate, e.rateEnd, e.gain, e.rev)
         }
         return out
     }
 
+    private class Ev(val at: Double, val from: Int, val maxLen: Double, val rate: Double, val rateEnd: Double, val gain: Float, val rev: Boolean, val d: FloatArray)
+    private const val XF = 48
+
+    /**
+     * Add one hit: [len] samples plus an [XF]-sample tail that crossfades into the next hit, so slices that
+     * follow each other in the break join seamlessly (no click or dip at every 16th).
+     */
     private fun mix(out: FloatArray, d: FloatArray, at: Int, len: Int, from: Int, rate: Double, rateEnd: Double, gain: Float, rev: Boolean) {
         if (len <= 0) return
-        val fadeIn = 16
-        val fadeOut = min(64, len / 2).coerceAtLeast(1)
+        val total = len + XF
         // reverse plays the same stretch of audio backwards
-        val span = len * rate * (if (rateEnd < 1.0) (1.0 + rateEnd) / 2.0 else 1.0)
+        val span = total * rate * (if (rateEnd < 1.0) (1.0 + rateEnd) / 2.0 else 1.0)
         var pos = if (rev) from + span else from.toDouble()
-        for (k in 0 until len) {
+        for (k in 0 until total) {
             val o = at + k
             if (o >= out.size) break
+            if (o < 0) { pos += if (rev) -rate else rate; continue }
             val idx = pos.toInt()
             if (idx < 0 || idx >= d.size - 1) break
             val f = (pos - idx).toFloat()
             var s = d[idx] + (d[idx + 1] - d[idx]) * f
-            if (k < fadeIn) s *= k / fadeIn.toFloat()
-            if (k > len - fadeOut) s *= (len - k) / fadeOut.toFloat()
-            out[o] = s * gain
-            val r = if (rateEnd < 1.0) rate * (1.0 - (1.0 - rateEnd) * k / len) else rate
+            if (k < XF && at > 0) s *= k / XF.toFloat()
+            if (k >= len) s *= 1f - (k - len) / XF.toFloat()
+            out[o] += s * gain
+            val r = if (rateEnd < 1.0) rate * (1.0 - (1.0 - rateEnd) * min(k, len) / len) else rate
             pos += if (rev) -r else r
         }
     }

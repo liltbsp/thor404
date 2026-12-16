@@ -39,7 +39,32 @@ object Browser {
         }
     }
 
+    /** Set while another page (BRAKR) is choosing a file: X / the first footer button hands it over. */
+    @Volatile var pick: ((File, Sample) -> Unit)? = null
+    var pickLabel = ""
+
+    fun openPick(label: String, cb: (File, Sample) -> Unit) {
+        pick = cb
+        pickLabel = label
+        if (!open) { open = true; refresh() }
+        Thor.toast("PICK A FILE · A HEARS IT · ${label} LOADS IT")
+    }
+
+    fun pickSelected() {
+        val e = current()
+        if (e == null || e.kind != 0) { Thor.toast("PICK AN AUDIO FILE"); return }
+        val f = e.file
+        withSample(f) { s ->
+            val cb = pick
+            pick = null
+            open = false
+            Thor.engine.stopPreview()
+            cb?.invoke(f, s)
+        }
+    }
+
     fun close() {
+        pick = null
         open = false
         Thor.engine.stopPreview()
     }
@@ -350,6 +375,7 @@ object Browser {
     }
 
     fun xAction() {
+        if (pick != null) { pickSelected(); return }
         val e = current()
         if (e != null && e.isFolder) loadFolderToBank()
         else if (e != null && e.kind == 0) loadToPad(Thor.cursor)

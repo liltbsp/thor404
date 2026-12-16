@@ -50,8 +50,13 @@ class BreakerUI : ModeUI() {
         lastBpm = e.bpm
     }
 
+    /** Work handed over from other threads (file decode, break making), run on the UI thread. */
+    @Volatile private var pending: (() -> Unit)? = null
+    private fun post(f: () -> Unit) { pending = f }
+
     override fun tick(now: Long, dt: Float) {
         wheel.tick(dt)
+        pending?.let { pending = null; it() }
         if (Breaker.version != lastVer || Thor.engine.bpm != lastBpm) rebuild()
     }
 
@@ -67,7 +72,7 @@ class BreakerUI : ModeUI() {
         Thread {
             try {
                 val d = BreakKit.make(i, Thor.sr)
-                Breaker.load(d, Thor.sr, BreakKit.DEFS[i].name)
+                post { Breaker.load(d, Thor.sr, BreakKit.DEFS[i].name, Thor.engine.bpm) }
             } catch (e: Exception) { Thor.toast("COULDN'T MAKE THAT BREAK") }
             Thor.busy = ""
         }.start()
@@ -78,8 +83,23 @@ class BreakerUI : ModeUI() {
         val s = pad.sample ?: return
         val a = pad.start.coerceIn(0, s.data.size - 2)
         val e = if (pad.end > a + 1 && pad.end <= s.data.size) pad.end else s.data.size
-        Breaker.load(s.data.copyOfRange(a, e), s.sr, pad.name)
-        Thor.toast("LOADED ${pad.label} · ${Breaker.bars} BARS AT ${Breaker.origBpm.roundToInt()} BPM")
+        Breaker.load(s.data.copyOfRange(a, e), s.sr, pad.name, Thor.engine.bpm)
+        loadedToast(pad.label)
+    }
+
+    private fun loadedToast(what: String) {
+        val st = Breaker.repitchSemis(Thor.engine.bpm)
+        Thor.toast("$what · ${Breaker.bars} BARS AT ${Breaker.origBpm.roundToInt()} BPM · %+.1f ST".format(st))
+    }
+
+    /** Any audio file: the file browser opens in pick mode and hands the file back here. */
+    private fun browseBreak() {
+        Browser.openPick("TO BRAKR") { f, s ->
+            post {
+                Breaker.load(s.data, s.sr, Storage.prettyName(f).uppercase(), Thor.engine.bpm)
+                loadedToast(Breaker.srcName)
+            }
+        }
     }
 
     private fun openLoad() {
@@ -96,6 +116,7 @@ class BreakerUI : ModeUI() {
         }
         val names = ArrayList<String>()
         val acts = ArrayList<() -> Unit>()
+        names.add("BROWSE FILES (ANY WAV / MP3)…"); acts.add { browseBreak() }
         val cur = Thor.cursorPad
         if (cur.sample != null) { names.add("CURSOR PAD · ${cur.label} ${cur.name}"); acts.add { loadPad(Thor.bank, Thor.cursor) } }
         for (i in BreakKit.DEFS.indices) { names.add("STARTER · ${BreakKit.DEFS[i].name}"); acts.add { loadKit(i) } }
@@ -251,7 +272,8 @@ class BreakerUI : ModeUI() {
         for (s in 0 until Breaker.N) {
             val st = Breaker.seq[s]
             val x = GL + s * cw
-            val ln = BreakPatterns.lane(st.tok)
+            // a break slice sits in the lane of what it is (kick / snare / hat), labelled with its number
+            val ln = if (st.tok == '#') sliceLane(st.pos) else BreakPatterns.lane(st.tok)
             if (st.tok == '.' && lastLane >= 0) {
                 val y = ROW_T + lastLane * ROW_H + ROW_H / 2f
                 g.box(x - 2f, y - 3f, x + cw - 1f, y + 3f, Pal.alpha(laneColor(lastLane), 110), 2f)
@@ -259,7 +281,7 @@ class BreakerUI : ModeUI() {
                 val y = ROW_T + ln * ROW_H
                 val col = laneColor(ln)
                 g.box(x + 1.5f, y + 5f, x + cw - 1.5f, y + ROW_H - 5f, col, 4f)
-                g.label(st.tok.toString(), x + cw / 2f, y + ROW_H / 2f + 4f, 10f, Pal.BG, Paint.Align.CENTER, true)
+                g.label(if (st.tok == '#') "${st.pos + 1}" else st.tok.toString(), x + cw / 2f, y + ROW_H / 2f + 4f, if (st.tok == '#') 8.5f else 10f, Pal.BG, Paint.Align.CENTER, true)
                 if (st.pitch != 0 || st.rev || st.stut > 1) g.circle(x + cw - 5f, y + 8f, 2.5f, Pal.TEXT)
                 lastLane = ln
             } else if (st.tok == '-') lastLane = -1
@@ -378,15 +400,25 @@ class BreakerUI : ModeUI() {
     }
 
     /** Tap a lane cell: put that lane's hit there, or tap again to change / clear it. */
+    /** Lane for slice [p] of the break: what the slice is (BREAK lane in KIT mode or for tails). */
+    private fun sliceLane(p: Int): Int {
+        if (Breaker.kitMode || Breaker.cls.isEmpty()) return 3
+        return when (Breaker.cls[((p % Breaker.cls.size) + Breaker.cls.size) % Breaker.cls.size]) { 0 -> 0; 1, 3 -> 1; 2, 5 -> 2; else -> 3 }
+    }
+
     private fun laneTap(s: Int, lane: Int) {
         sel = s
         val st = Breaker.seq[s]
         if (lane == 4) {
             st.fx = (st.fx + 1) % 5
+        } else if (lane == 3) {
+            // BREAK lane: the break's own slice for this spot, or let the last hit ring
+            if (st.tok == '#' && st.pos == s) { st.tok = '.'; st.pos = -1 } else { st.tok = '#'; st.pos = s }
         } else {
-            val cycle = when (lane) { 0 -> "Kk."; 1 -> "SGR."; 2 -> "HhO."; else -> "=." }
-            val i = cycle.indexOf(st.tok)
+            val cycle = when (lane) { 0 -> "Kk."; 1 -> "SGR."; else -> "HhO." }
+            val i = if (st.tok == '#') -1 else cycle.indexOf(st.tok)
             st.tok = if (i < 0) cycle[0] else cycle[(i + 1) % cycle.length]
+            st.pos = -1
         }
         Breaker.version++
     }
@@ -493,7 +525,7 @@ class BreakerUI : ModeUI() {
         g.label("tap a knob to reset it · BPM sets the project tempo", 270f, 530f, 10f, Pal.DIM, Paint.Align.CENTER)
     }
 
-    private val TOKENS = "KkSsGHhO=RTZrud~.-"
+    private val TOKENS = "KkSsGHhO#RTZrud~.-"
 
     private fun drawStep(g: Gfx) {
         val st = Breaker.seq[sel]
@@ -502,26 +534,33 @@ class BreakerUI : ModeUI() {
         g.pixel("STEP ${sel + 1}", 120f, 94f, 24f, Pal.OR)
         g.label("BAR ${sel / 16 + 1} · BEAT ${(sel % 16) / 4 + 1}.${sel % 4 + 1}", 460f, 90f, 11f, Pal.TEXT2, Paint.Align.RIGHT, true)
         W.button(g, bot, 476f, 62f, 526f, 104f, ">", false, { sel = (sel + 1) % Breaker.N })
-        val names = arrayOf("KICK", "KICK 2", "SNARE", "SNARE 2", "GHOST", "HAT", "HAT 2", "OPEN HAT", "BREAK", "ROLL", "ROLL 3", "ROLL 4", "REV SN", "SN UP", "SN DOWN", "AGAIN", "RING", "CUT")
+        val names = arrayOf("KICK", "KICK 2", "SNARE", "SNARE 2", "GHOST", "HAT", "HAT 2", "OPEN HAT", "SLICE", "ROLL", "ROLL 3", "ROLL 4", "REV SN", "SN UP", "SN DOWN", "AGAIN", "RING", "CUT")
         val cols = 6
         val bw = (512f - (cols - 1) * 6f) / cols
         for (i in TOKENS.indices) {
             val l = 14f + (i % cols) * (bw + 6f)
             val t = 114f + (i / cols) * 44f
             val tk = TOKENS[i]
-            W.button(g, bot, l, t, l + bw, t + 38f, names[i], st.tok == tk, { st.tok = tk; Breaker.version++ }, laneColor(max(0, BreakPatterns.lane(tk))), 10f)
+            W.button(g, bot, l, t, l + bw, t + 38f, names[i], st.tok == tk, {
+                st.tok = tk
+                st.pos = if (tk == '#') (if (st.pos >= 0) st.pos else sel) else -1
+                Breaker.version++
+            }, laneColor(max(0, BreakPatterns.lane(tk))), 10f)
         }
         val y = 268f
-        W.knob(g, bot, 70f, y + 40f, 26f, "PITCH", "%+d".format(st.pitch), { (st.pitch + 12) / 24f },
+        val nSl = if (Breaker.kitMode) 32 else max(1, Breaker.slices)
+        // SLICE: which slice of the break plays on this step (drag to pick, tap = this spot's own)
+        W.knob(g, bot, 58f, y + 40f, 24f, "SLICE", if (st.tok == '#') "${st.pos + 1}" else "-", { if (st.tok == '#') st.pos / (nSl - 1f).coerceAtLeast(1f) else 0f },
+            { st.tok = '#'; st.pos = (it * (nSl - 1)).roundToInt(); Breaker.version++ }, { st.tok = '#'; st.pos = sel % nSl; Breaker.version++ })
+        W.knob(g, bot, 150f, y + 40f, 24f, "PITCH", "%+d".format(st.pitch), { (st.pitch + 12) / 24f },
             { st.pitch = (it * 24 - 12).roundToInt(); Breaker.version++ }, { st.pitch = 0; Breaker.version++ })
-        W.knob(g, bot, 190f, y + 40f, 26f, "GATE", "${(st.gate * 100).roundToInt()}%", { st.gate },
+        W.knob(g, bot, 242f, y + 40f, 24f, "GATE", "${(st.gate * 100).roundToInt()}%", { st.gate },
             { st.gate = it.coerceAtLeast(0.1f); Breaker.version++ }, { st.gate = 1f; Breaker.version++ })
-        W.button(g, bot, 264f, y + 8f, 390f, y + 50f, "REVERSE", st.rev, { st.rev = !st.rev; Breaker.version++ })
+        W.button(g, bot, 306f, y + 8f, 526f, y + 48f, "REVERSE", st.rev, { st.rev = !st.rev; Breaker.version++ })
         for (k in 1..4) {
-            val l = 264f + (k - 1) * 66f
-            W.button(g, bot, l, y + 58f, l + 60f, y + 96f, if (k == 1) "x1" else "x$k", st.stut == k, { st.stut = k; Breaker.version++ }, Pal.OR, 12f)
+            val l = 306f + (k - 1) * 56f
+            W.button(g, bot, l, y + 56f, l + 52f, y + 96f, if (k == 1) "x1" else "x$k", st.stut == k, { st.stut = k; Breaker.version++ }, Pal.OR, 12f)
         }
-        g.label("REPEATS", 400f, y + 30f, 9.5f, Pal.DIM, bold = true)
         val fx = arrayOf("NO FX", "STUTTER", "REVERSE", "STRETCH", "TAPE STOP")
         val fw = (512f - 4 * 6f) / 5f
         for (i in fx.indices) {
